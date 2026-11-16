@@ -43,6 +43,7 @@ import androidx.lifecycle.LifecycleRegistry
 import com.jcmr5720.mel.MainActivity
 import com.jcmr5720.mel.camera.YuvToJpegConverter
 import com.jcmr5720.mel.net.NsdHelper
+import com.jcmr5720.mel.net.PairingStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,6 +88,7 @@ class CameraService : Service(), LifecycleOwner {
 
     @Volatile
     private var isWritingFrame = false
+    private var lastFrameEncodeMs = 0L
 
     companion object {
         private const val TAG = "CameraService"
@@ -207,6 +209,8 @@ class CameraService : Service(), LifecycleOwner {
         activeClientAuthorized = false
         invalidPinAttempts = 0
         activeClientSocket = socket
+        socket.tcpNoDelay = true
+        isStreamingEnabled = true
         clientConnected.value = false
         clientIp.value = socket.inetAddress.hostAddress
         systemMessage.value = "Client connected from ${socket.inetAddress.hostAddress}"
@@ -224,13 +228,14 @@ class CameraService : Service(), LifecycleOwner {
             } catch (e: Exception) {
                 Log.e(TAG, "Client socket read error", e)
             } finally {
-                closeActiveClient()
+                closeActiveClient(socket)
             }
         }
     }
 
-    private fun closeActiveClient() {
+    private fun closeActiveClient(expectedSocket: Socket? = null) {
         synchronized(writeLock) {
+            if (expectedSocket != null && activeClientSocket !== expectedSocket) return
             activeClientSocket?.let {
                 try {
                     it.close()
@@ -247,14 +252,19 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun handleCommand(command: String) {
-        if (command.startsWith("AUTH:")) {
+        if (command.startsWith("AUTH:") || command.startsWith("AUTH_TOKEN:")) {
             if (activeClientAuthorized) return
-            if (command.removePrefix("AUTH:") == pairingCode.value) {
+            val allowed = if (command.startsWith("AUTH_TOKEN:")) {
+                command.removePrefix("AUTH_TOKEN:") == PairingStore.serverToken(this)
+            } else {
+                command.removePrefix("AUTH:") == pairingCode.value
+            }
+            if (allowed) {
                 activeClientAuthorized = true
                 clientConnected.value = true
                 invalidPinAttempts = 0
                 systemMessage.value = "Controlador autorizado"
-                sendFeedbackToClient("AUTH_OK")
+                sendFeedbackToClient("AUTH_OK:" + PairingStore.serverToken(this))
                 sendCameraDetails()
             } else {
                 invalidPinAttempts++
@@ -391,11 +401,21 @@ class CameraService : Service(), LifecycleOwner {
                     .build()
 
                 imageAnalysis!!.setAnalyzer(cameraExecutor) { imageProxy ->
-                    val jpegBytes = YuvToJpegConverter.convertYuvToJpeg(imageProxy, 70)
-                    if (jpegBytes != null) {
-                        writeFrameToClient(jpegBytes)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!activeClientAuthorized || !isStreamingEnabled ||
+                        isWritingFrame || now - lastFrameEncodeMs < 42L) {
+                        imageProxy.close()
+                        return@setAnalyzer
                     }
-                    imageProxy.close()
+                    lastFrameEncodeMs = now
+                    try {
+                        // Preview optimizada: 24 fps como máximo; los originales
+                        // siguen usando ImageCapture en máxima calidad.
+                        YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)
+                            ?.let { writeFrameToClient(it) }
+                    } finally {
+                        imageProxy.close()
+                    }
                 }
 
                 // 2. High-res snapshots
