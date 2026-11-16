@@ -504,6 +504,20 @@ fun ControllerModeScreen(
       }
     }
 
+    // En búsqueda/errores no dibujar disparador ni zoom sobre el selector.
+    // Antes estos controles tapaban «Conectar por IP» y la barra del sistema.
+    if (!isConnected) {
+      IconButton(
+        onClick = {
+          controllerConnection.disconnect()
+          onBackClick()
+        },
+        modifier = Modifier.align(Alignment.TopStart).padding(start = 12.dp, top = 14.dp)
+      ) {
+        Icon(Icons.Default.ArrowBack, contentDescription = "Volver", tint = TextPrimary)
+      }
+    }
+    if (isConnected) {
     // Top scrim for toolbar legibility over the feed. Remembered since this composable
     // recomposes on every new viewfinder frame (~150-300ms) and these gradients never change.
     val topScrimBrush = remember { Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent)) }
@@ -800,6 +814,8 @@ fun ControllerModeScreen(
           }
         }
       }
+    }
+
     }
 
     // Shutter flash: a brief white flash simulating the physical shutter firing,
