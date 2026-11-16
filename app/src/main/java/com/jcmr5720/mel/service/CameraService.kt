@@ -44,6 +44,7 @@ import com.jcmr5720.mel.MainActivity
 import com.jcmr5720.mel.camera.YuvToJpegConverter
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.notification.MelNotifications
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -123,7 +124,6 @@ class CameraService : Service(), LifecycleOwner {
         isRunning.value = true
         systemMessage.value = "Starting service..."
 
-        createNotificationChannel()
         startForegroundServiceWithNotification()
 
         startServerSocket()
@@ -138,45 +138,25 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Mel Service Channel",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Keeps the Mel Server running in the background."
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-        }
-    }
-
     private fun startForegroundServiceWithNotification() {
-        val notificationIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Mel Server Active")
-            .setContentText("Camera stream and recording triggers are running.")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
-
+        MelNotifications.markCameraStarted(this)
+        val notification = MelNotifications.cameraForeground(this, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NOTIFICATION_ID,
-                notification,
+                MelNotifications.CAMERA_FOREGROUND_ID, notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(MelNotifications.CAMERA_FOREGROUND_ID, notification)
+        }
+    }
+
+    private fun updateCameraNotification() {
+        if (isRunning.value) {
+            getSystemService(NotificationManager::class.java).notify(
+                MelNotifications.CAMERA_FOREGROUND_ID,
+                MelNotifications.cameraForeground(this, clientConnected.value)
+            )
         }
     }
 
@@ -246,6 +226,7 @@ class CameraService : Service(), LifecycleOwner {
             activeClientSocket = null
             activeClientAuthorized = false
             clientConnected.value = false
+            updateCameraNotification()
             clientIp.value = null
             systemMessage.value = "Client disconnected"
         }
@@ -262,6 +243,7 @@ class CameraService : Service(), LifecycleOwner {
             if (allowed) {
                 activeClientAuthorized = true
                 clientConnected.value = true
+                updateCameraNotification()
                 invalidPinAttempts = 0
                 systemMessage.value = "Controlador autorizado"
                 sendFeedbackToClient("AUTH_OK:" + PairingStore.serverToken(this))
@@ -713,6 +695,7 @@ class CameraService : Service(), LifecycleOwner {
         cameraExecutor.shutdown()
         serviceJob.cancel()
         super.onDestroy()
+        MelNotifications.showCameraIdle(this)
     }
 
     private fun startTelemetryUpdates() {
