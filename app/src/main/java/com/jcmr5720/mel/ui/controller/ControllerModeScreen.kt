@@ -790,7 +790,7 @@ fun ControllerModeScreen(
 
           ModeSwitch(
             mode = captureMode,
-            enabled = !isRecording,
+            enabled = !isRecording && timerRemaining == 0,
             onModeChange = { captureMode = it },
             modifier = Modifier.align(Alignment.CenterHorizontally)
           )
@@ -838,11 +838,14 @@ fun ControllerModeScreen(
                 when {
                   isRecording -> controllerConnection.sendCommand("STOP_RECORDING")
                   captureMode == CaptureMode.PHOTO -> {
-                    if (timerRemaining > 0) controllerConnection.sendCommand("CANCEL_TIMER")
-                    else controllerConnection.takePhoto(photoDelay)
-                    coroutineScope.launch {
-                      shutterFlashAlpha.snapTo(0.85f)
-                      shutterFlashAlpha.animateTo(0f, tween(220))
+                    if (timerRemaining > 0) {
+                      controllerConnection.sendCommand("CANCEL_TIMER")
+                    } else {
+                      controllerConnection.takePhoto(photoDelay)
+                      if (photoDelay == 0) coroutineScope.launch {
+                        shutterFlashAlpha.snapTo(0.85f)
+                        shutterFlashAlpha.animateTo(0f, tween(220))
+                      }
                     }
                   }
                   captureMode == CaptureMode.VIDEO -> controllerConnection.sendCommand("START_RECORDING")
