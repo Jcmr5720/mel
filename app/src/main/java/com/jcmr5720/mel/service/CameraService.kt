@@ -44,6 +44,8 @@ import com.jcmr5720.mel.MainActivity
 import com.jcmr5720.mel.camera.YuvToJpegConverter
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.net.AccessProtocol
+import com.jcmr5720.mel.net.AuthRateLimiter
 import com.jcmr5720.mel.notification.MelNotifications
 import com.jcmr5720.mel.notification.MelCameraTile
 import kotlinx.coroutines.CoroutineScope
@@ -86,7 +88,8 @@ class CameraService : Service(), LifecycleOwner {
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val writeLock = Any()
     @Volatile private var activeClientAuthorized = false
-    private var invalidPinAttempts = 0
+    private val authLimiter = AuthRateLimiter()
+    private val pendingCount = java.util.concurrent.atomic.AtomicInteger(0)
 
     @Volatile
     private var isWritingFrame = false
@@ -105,6 +108,13 @@ class CameraService : Service(), LifecycleOwner {
         val clientIp = MutableStateFlow<String?>(null)
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
+        @Volatile private var instance: CameraService? = null
+
+        fun forgetAllControllers(context: Context) {
+            PairingStore.revokeAllControllers(context)
+            instance?.closeActiveClient()
+            pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
+        }
 
         fun start(context: Context) {
             val intent = Intent(context, CameraService::class.java)
@@ -121,6 +131,7 @@ class CameraService : Service(), LifecycleOwner {
         super.onCreate()
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         nsdHelper = NsdHelper(this)
+        instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
         MelCameraTile.notifyStateChanged(this)
@@ -186,31 +197,79 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun handleClient(socket: Socket) {
-        closeActiveClient()
-
-        activeClientAuthorized = false
-        invalidPinAttempts = 0
-        activeClientSocket = socket
-        socket.tcpNoDelay = true
-        isStreamingEnabled = true
-        clientConnected.value = false
-        clientIp.value = socket.inetAddress.hostAddress
-        systemMessage.value = "Client connected from ${socket.inetAddress.hostAddress}"
-        Log.d(TAG, "Client connected: ${socket.inetAddress.hostAddress}")
-
-        // The camera waits for an authorized controller before streaming.
-
+        // Un cliente sin autenticar no interrumpe nunca el visor autorizado.
+        if (pendingCount.incrementAndGet() > 3) {
+            pendingCount.decrementAndGet()
+            socket.close()
+            return
+        }
         serviceScope.launch(Dispatchers.IO) {
+            var pending = true
+            var authorized = false
+            var failures = 0
+            val address = socket.inetAddress.hostAddress ?: "unknown"
             try {
+                socket.tcpNoDelay = true
+                socket.soTimeout = 7000
                 val reader = socket.getInputStream().bufferedReader()
                 while (isActive && !socket.isClosed) {
                     val line = reader.readLine() ?: break
-                    handleCommand(line.trim())
+                    if (line.length > 512) break
+                    if (!authorized) {
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (authLimiter.isBlocked(address, now)) {
+                            sendStatusToSocket(socket, "AUTH_LOCKED")
+                            break
+                        }
+                        val attempt = AccessProtocol.parse(line.trim())
+                        val token = when (attempt) {
+                            is AccessProtocol.Attempt.Pin ->
+                                if (attempt.pin == pairingCode.value)
+                                    PairingStore.authorizeClient(this@CameraService, attempt.clientId)
+                                else null
+                            is AccessProtocol.Attempt.Token ->
+                                if (PairingStore.isAuthorized(this@CameraService, attempt.clientId, attempt.token))
+                                    attempt.token
+                                else null
+                            null -> null
+                        }
+                        if (token == null) {
+                            failures++
+                            val blocked = authLimiter.recordFailure(address, now)
+                            sendStatusToSocket(socket, if (blocked) "AUTH_LOCKED" else "AUTH_FAILED")
+                            if (blocked || failures >= 3) break
+                            continue
+                        }
+                        synchronized(writeLock) {
+                            closeActiveClient()
+                            sendStatusToSocket(socket, "AUTH_OK:$token")
+                            activeClientSocket = socket
+                            activeClientAuthorized = true
+                            isStreamingEnabled = true
+                            clientConnected.value = true
+                            clientIp.value = address
+                        }
+                        socket.soTimeout = 0
+                        authorized = true
+                        pendingCount.decrementAndGet()
+                        pending = false
+                        authLimiter.clear(address)
+                        systemMessage.value = "Controlador conectado"
+                        updateCameraNotification()
+                        sendCameraDetails()
+                    } else {
+                        if (activeClientSocket !== socket) break
+                        handleCommand(socket, line.trim())
+                    }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Client socket read error", e)
+            } catch (e: java.net.SocketTimeoutException) {
+                Log.d(TAG, "Autorización expirada: $address")
+            } catch (e: IOException) {
+                Log.d(TAG, "Cliente desconectado: $address")
             } finally {
+                if (pending) pendingCount.decrementAndGet()
                 closeActiveClient(socket)
+                try { socket.close() } catch (_: IOException) {}
             }
         }
     }
@@ -219,54 +278,33 @@ class CameraService : Service(), LifecycleOwner {
         synchronized(writeLock) {
             if (expectedSocket != null && activeClientSocket !== expectedSocket) return
             activeClientSocket?.let {
-                try {
-                    it.close()
-                } catch (e: IOException) {
-                    Log.e(TAG, "Error closing client socket", e)
-                }
+                try { it.close() } catch (_: IOException) {}
             }
             activeClientSocket = null
             activeClientAuthorized = false
             clientConnected.value = false
-            updateCameraNotification()
             clientIp.value = null
-            systemMessage.value = "Client disconnected"
+            systemMessage.value = "Controlador desconectado"
+            updateCameraNotification()
         }
     }
 
-    private fun handleCommand(command: String) {
-        if (command.startsWith("AUTH:") || command.startsWith("AUTH_TOKEN:")) {
-            if (activeClientAuthorized) return
-            val allowed = if (command.startsWith("AUTH_TOKEN:")) {
-                command.removePrefix("AUTH_TOKEN:") == PairingStore.serverToken(this)
-            } else {
-                command.removePrefix("AUTH:") == pairingCode.value
-            }
-            if (allowed) {
-                activeClientAuthorized = true
-                clientConnected.value = true
-                updateCameraNotification()
-                invalidPinAttempts = 0
-                systemMessage.value = "Controlador autorizado"
-                sendFeedbackToClient("AUTH_OK:" + PairingStore.serverToken(this))
-                sendCameraDetails()
-            } else {
-                invalidPinAttempts++
-                sendFeedbackToClient("AUTH_FAILED")
-                if (invalidPinAttempts >= 3) {
-                    serviceScope.launch {
-                        kotlinx.coroutines.delay(250)
-                        closeActiveClient()
-                    }
-                }
-            }
-            return
+    private fun sendStatusToSocket(client: Socket, status: String) {
+        synchronized(writeLock) {
+            if (client.isClosed) return
+            val payload = "STATUS:$status".toByteArray(Charsets.UTF_8)
+            val header = "--frame\r\nContent-Type: text/plain\r\nContent-Length: ${payload.size}\r\n\r\n"
+            val output = client.getOutputStream()
+            output.write(header.toByteArray(Charsets.UTF_8))
+            output.write(payload)
+            // El límite adicional permite procesar la respuesta sin esperar video.
+            output.write("\r\n--frame\r\n".toByteArray(Charsets.UTF_8))
+            output.flush()
         }
-        if (!activeClientAuthorized) {
-            sendFeedbackToClient("AUTH_REQUIRED")
-            return
-        }
-        Log.d(TAG, "Received authorized command: $command")
+    }
+
+    private fun handleCommand(socket: Socket, command: String) {
+        if (activeClientSocket !== socket || !activeClientAuthorized) return
         when {
             command == "TAKE_PHOTO" -> takePhoto()
             command == "START_RECORDING" -> startRecording()
@@ -332,6 +370,7 @@ class CameraService : Service(), LifecycleOwner {
         serviceScope.launch(Dispatchers.IO) {
             try {
                 synchronized(writeLock) {
+                    if (client !== activeClientSocket || !activeClientAuthorized) return@synchronized
                     val outputStream = client.getOutputStream()
                     val header = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpegBytes.size}\r\n\r\n"
                     outputStream.write(header.toByteArray(Charsets.UTF_8))
@@ -341,7 +380,7 @@ class CameraService : Service(), LifecycleOwner {
                 }
             } catch (e: IOException) {
                 Log.e(TAG, "Error writing frame to client, disconnecting", e)
-                closeActiveClient()
+                closeActiveClient(client)
             } finally {
                 isWritingFrame = false
             }
@@ -378,6 +417,12 @@ class CameraService : Service(), LifecycleOwner {
                 // constrains the aspect ratio of the stream CameraX picks.
                 val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
                     .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(
+                        androidx.camera.core.resolutionselector.ResolutionStrategy(
+                            android.util.Size(960, 720),
+                            androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                        )
+                    )
                     .build()
                 imageAnalysis = ImageAnalysis.Builder()
                     .setResolutionSelector(resolutionSelector)
@@ -654,28 +699,23 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun sendFeedbackToClient(message: String) {
-        if (!activeClientAuthorized && message != "AUTH_FAILED" && message != "AUTH_REQUIRED") return
+        if (!activeClientAuthorized) return
         val client = activeClientSocket ?: return
-        if (client.isClosed) return
         serviceScope.launch(Dispatchers.IO) {
             try {
-                synchronized(writeLock) {
-                    val outputStream = client.getOutputStream()
-                    val payload = "STATUS:$message"
-                    val header = "--frame\r\nContent-Type: text/plain\r\nContent-Length: ${payload.length}\r\n\r\n"
-                    outputStream.write(header.toByteArray(Charsets.UTF_8))
-                    outputStream.write(payload.toByteArray(Charsets.UTF_8))
-                    outputStream.write("\r\n".toByteArray(Charsets.UTF_8))
-                    outputStream.flush()
+                if (activeClientSocket === client && activeClientAuthorized) {
+                    sendStatusToSocket(client, message)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to send status update to client", e)
+            } catch (e: IOException) {
+                Log.w(TAG, "No se pudo enviar el estado al controlador", e)
+                closeActiveClient(client)
             }
         }
     }
 
     override fun onDestroy() {
         isRunning.value = false
+        instance = null
         MelCameraTile.notifyStateChanged(this)
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
 

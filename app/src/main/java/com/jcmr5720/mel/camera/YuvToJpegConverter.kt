@@ -46,7 +46,7 @@ object YuvToJpegConverter {
                     nv21Offset += width
                 } else {
                     for (col in 0 until width) {
-                        nv21Bytes[nv21Offset++] = yBuffer.get(col * yPixelStride)
+                        nv21Bytes[nv21Offset++] = yBuffer.get(row * yRowStride + col * yPixelStride)
                     }
                 }
             }

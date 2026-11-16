@@ -28,7 +28,9 @@ class ControllerConnection(private val context: Context) {
     private val connectionScope = CoroutineScope(Dispatchers.IO + connectionJob)
     private val commandMutex = Mutex()
     private var zoomJob: Job? = null
+    private val connectionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var connectedDeviceName: String? = null
+    @Volatile private var connectedEndpoint: Pair<String, Int>? = null
     @Volatile private var manualDisconnect = false
 
     val canAutoReconnect: Boolean get() = !manualDisconnect
@@ -90,7 +92,7 @@ class ControllerConnection(private val context: Context) {
         object Disconnected : ConnectionState
         object Connecting : ConnectionState
         object Connected : ConnectionState
-        data class Error(val message: String) : ConnectionState
+        data class Error(val message: String, val retryable: Boolean = true) : ConnectionState
     }
 
     companion object {
@@ -102,25 +104,33 @@ class ControllerConnection(private val context: Context) {
         disconnect()
         manualDisconnect = false
         val token = PairingStore.tokenFor(context, name)
+        val clientId = PairingStore.clientId(context)
+        val generation = connectionGeneration.get()
         val auth = when {
-            pin.matches(Regex("[0-9]{6}")) -> "AUTH:$pin"
-            !token.isNullOrEmpty() -> "AUTH_TOKEN:$token"
+            pin.matches(Regex("[0-9]{6}")) -> "AUTH_PIN:$clientId:$pin"
+            !token.isNullOrEmpty() -> "AUTH_TOKEN:$clientId:$token"
             else -> {
                 _connectionStatus.value = ConnectionState.Error(
-                    "Introduce el PIN del teléfono cámara para emparejar."
+                    "Introduce el PIN del teléfono cámara para emparejar.", retryable = false
                 )
                 return
             }
         }
 
         connectedDeviceName = name
+        connectedEndpoint = ip to port
         _connectionStatus.value = ConnectionState.Connecting
         connectionScope.launch {
             val s = Socket()
             try {
                 s.tcpNoDelay = true
                 s.keepAlive = true
-                s.connect(InetSocketAddress(ip, port), 5000)
+                s.soTimeout = 15000
+                s.connect(InetSocketAddress(ip, port), 4000)
+                if (connectionGeneration.get() != generation) {
+                    s.close()
+                    return@launch
+                }
                 socket = s
                 s.getOutputStream().write("$auth\n".toByteArray(Charsets.UTF_8))
                 s.getOutputStream().flush()
@@ -286,36 +296,42 @@ class ControllerConnection(private val context: Context) {
                     val nextBoundaryIndex = findSequence(buffer, boundary, firstBoundaryIndex + boundary.size, bufferLength)
                     if (nextBoundaryIndex == -1) break
 
-                    val frameLength = nextBoundaryIndex - firstBoundaryIndex
-                    val frameBytes = ByteArray(frameLength)
-                    System.arraycopy(buffer, firstBoundaryIndex, frameBytes, 0, frameLength)
-
-                    // Find where JPEG data starts (SOI marker: 0xFF, 0xD8)
-                    val jpegStartIndex = findSequence(frameBytes, byteArrayOf(0xFF.toByte(), 0xD8.toByte()), 0, frameBytes.size)
+                    // Decodificar directamente desde el búfer de red: sin copias JPEG.
+                    val jpegStartIndex = findSequence(
+                        buffer, byteArrayOf(0xFF.toByte(), 0xD8.toByte()),
+                        firstBoundaryIndex, nextBoundaryIndex
+                    )
                     if (jpegStartIndex != -1) {
-                        val jpegBytes = ByteArray(frameBytes.size - jpegStartIndex)
-                        System.arraycopy(frameBytes, jpegStartIndex, jpegBytes, 0, jpegBytes.size)
-
                         val bitmap = withContext(Dispatchers.Default) {
                             try {
-                                val raw = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                                if (raw != null) {
-                                    val matrix = android.graphics.Matrix().apply { postRotate(_cameraRotation.value.toFloat()) }
-                                    Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-                                } else {
-                                    null
+                                val options = BitmapFactory.Options().apply {
+                                    inPreferredConfig = Bitmap.Config.RGB_565
                                 }
-                            } catch (e: OutOfMemoryError) {
-                                null
-                            }
+                                val raw = BitmapFactory.decodeByteArray(
+                                    buffer, jpegStartIndex, nextBoundaryIndex - jpegStartIndex, options
+                                )
+                                if (raw == null) null
+                                else {
+                                    val angle = ((_cameraRotation.value % 360) + 360) % 360
+                                    if (angle == 0) raw
+                                    else {
+                                        val matrix = android.graphics.Matrix().apply {
+                                            postRotate(angle.toFloat())
+                                        }
+                                        val rotated = Bitmap.createBitmap(
+                                            raw, 0, 0, raw.width, raw.height, matrix, true
+                                        )
+                                        if (rotated !== raw) raw.recycle()
+                                        rotated
+                                    }
+                                }
+                            } catch (_: OutOfMemoryError) { null }
                         }
-                        if (bitmap != null) {
-                            _viewfinderState.value = bitmap
-                        }
+                        if (bitmap != null) _viewfinderState.value = bitmap
                     } else {
                         // Check for inline status feedback
                         try {
-                            val text = String(frameBytes, Charsets.UTF_8)
+                            val text = String(buffer, firstBoundaryIndex, nextBoundaryIndex - firstBoundaryIndex, Charsets.UTF_8)
                             if (text.contains("STATUS:")) {
                                 val statusMessage = text.substringAfter("STATUS:").substringBefore("\r").substringBefore("\n").trim()
                                 Log.d(TAG, "Parsed inline status message: $statusMessage")
@@ -324,6 +340,9 @@ class ControllerConnection(private val context: Context) {
                                         val issuedToken = statusMessage.removePrefix("AUTH_OK:")
                                         connectedDeviceName?.let { name ->
                                             PairingStore.remember(context, name, issuedToken)
+                                            connectedEndpoint?.let { endpoint ->
+                                                PairingStore.rememberEndpoint(context, name, endpoint.first, endpoint.second)
+                                            }
                                         }
                                         _connectionStatus.value = ConnectionState.Connected
                                         MelNotifications.showController(context, true)
@@ -331,12 +350,16 @@ class ControllerConnection(private val context: Context) {
                                     statusMessage == "AUTH_FAILED" -> {
                                         connectedDeviceName?.let { PairingStore.forget(context, it) }
                                         _connectionStatus.value = ConnectionState.Error(
-                                            "Autorización rechazada. Comprueba el PIN en la cámara."
+                                            "Autorización rechazada. Comprueba el PIN en la cámara.",
+                                            retryable = false
                                         )
                                         MelNotifications.showController(context, false)
                                     }
+                                    statusMessage == "AUTH_LOCKED" -> {
+                                        _connectionStatus.value = ConnectionState.Error("Demasiados intentos. Espera un minuto.", retryable = false)
+                                    }
                                     statusMessage == "AUTH_REQUIRED" -> {
-                                        _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.")
+                                        _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.", retryable = false)
                                     }
                                     statusMessage.startsWith("CAMERA_LIST:") -> {
                                         val listStr = statusMessage.removePrefix("CAMERA_LIST:")
@@ -459,6 +482,7 @@ class ControllerConnection(private val context: Context) {
     }
 
     fun disconnect() {
+        connectionGeneration.incrementAndGet()
         manualDisconnect = true
         zoomJob?.cancel()
         val old = socket

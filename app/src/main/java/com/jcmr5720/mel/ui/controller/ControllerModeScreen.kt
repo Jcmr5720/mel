@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.net.ControllerConnection
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.net.ReconnectPolicy
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.main.DarkBg
 import com.jcmr5720.mel.ui.main.GlassBg
@@ -141,13 +142,16 @@ fun ControllerModeScreen(
   var captureMode by remember { mutableStateOf(CaptureMode.PHOTO) }
   var pairingPin by remember { mutableStateOf("") }
   var draggedZoom by remember { mutableStateOf<Float?>(null) }
-  var autoAttempted by remember { mutableStateOf<String?>(null) }
+  var autoRetryCount by remember { mutableStateOf(0) }
+  var manualMode by remember { mutableStateOf(false) }
+  var manualIp by remember { mutableStateOf("") }
+  var manualPort by remember { mutableStateOf("") }
 
   // Trigger instructions dialog when successfully connected
   LaunchedEffect(connectionState) {
     if (connectionState is ControllerConnection.ConnectionState.Connected) {
       pairingPin = ""
-      autoAttempted = null
+      autoRetryCount = 0
     }
   }
 
@@ -165,9 +169,8 @@ fun ControllerModeScreen(
       discoveryMessage = "Buscando cámaras cercanas..."
     }
     nsdHelper.onServiceResolved = { name, ip, port ->
-      if (discoveredServers.none { it.ip == ip && it.port == port }) {
-        discoveredServers.add(DiscoveredServer(name, ip, port))
-      }
+      discoveredServers.removeAll { it.name == name }
+      discoveredServers.add(DiscoveredServer(name, ip, port))
     }
     nsdHelper.onServiceLost = { name ->
       discoveredServers.removeAll { it.name == name }
@@ -221,10 +224,10 @@ fun ControllerModeScreen(
   LaunchedEffect(cameraStatus) {
     val text = when {
       isRecording -> null // already shown via the REC badge, no need for a duplicate chip
-      cameraStatus.startsWith("RECORD_FINISHED") -> "Recording Saved"
-      cameraStatus.startsWith("PHOTO_SUCCESS") -> "Photo Saved!"
-      cameraStatus.startsWith("PHOTO_ERROR") -> "Photo Capture Failed"
-      cameraStatus.startsWith("RECORD_ERROR") -> "Recording Failed"
+      cameraStatus.startsWith("RECORD_FINISHED") -> "Video guardado"
+      cameraStatus.startsWith("PHOTO_SUCCESS") -> "Foto guardada"
+      cameraStatus.startsWith("PHOTO_ERROR") -> "Error al tomar la foto"
+      cameraStatus.startsWith("RECORD_ERROR") -> "Error al grabar"
       else -> null
     }
     transientStatus = text
@@ -236,14 +239,26 @@ fun ControllerModeScreen(
 
   val isConnected = connectionState is ControllerConnection.ConnectionState.Connected
 
+  // Hasta cuatro reintentos con espera progresiva y respeto a desconexiones manuales.
   LaunchedEffect(discoveredServers.toList(), connectionState) {
-    if (connectionState is ControllerConnection.ConnectionState.Disconnected && controllerConnection.canAutoReconnect) {
-      val preferred = PairingStore.preferredDevice(context)
-      val saved = discoveredServers.firstOrNull { it.name == preferred && PairingStore.tokenFor(context, it.name) != null }
-      if (saved != null && autoAttempted != saved.name) {
-        autoAttempted = saved.name
-        selectedServer = saved
-        controllerConnection.connect(saved.name, saved.ip, saved.port)
+    val failed = connectionState as? ControllerConnection.ConnectionState.Error
+    if (!controllerConnection.canAutoReconnect ||
+        connectionState is ControllerConnection.ConnectionState.Connected ||
+        connectionState is ControllerConnection.ConnectionState.Connecting ||
+        (failed != null && !failed.retryable)) return@LaunchedEffect
+
+    val preferred = PairingStore.preferredDevice(context)
+    val token = preferred?.let { PairingStore.tokenFor(context, it) }
+    if (preferred != null && token != null && autoRetryCount < ReconnectPolicy.MAX_AUTOMATIC_ATTEMPTS) {
+      val found = discoveredServers.firstOrNull { it.name == preferred }
+      val endpoint = PairingStore.endpointFor(context, preferred)
+      val target = found ?: endpoint?.let { DiscoveredServer(preferred, it.first, it.second) }
+      if (target != null) {
+        delay(ReconnectPolicy.nextDelayMillis(autoRetryCount) ?: return@LaunchedEffect)
+        if (!controllerConnection.canAutoReconnect) return@LaunchedEffect
+        autoRetryCount++
+        selectedServer = target
+        controllerConnection.connect(target.name, target.ip, target.port)
       }
     }
   }
@@ -278,7 +293,7 @@ fun ControllerModeScreen(
         val fitsByWidth = maxWidth / bitmapAspect <= maxHeight
         Image(
           bitmap = bitmap.asImageBitmap(),
-          contentDescription = "Viewfinder Stream",
+          contentDescription = "Vista previa en directo",
           contentScale = ContentScale.Fit,
           modifier = if (fitsByWidth) {
             Modifier.fillMaxWidth().aspectRatio(bitmapAspect)
@@ -306,7 +321,7 @@ fun ControllerModeScreen(
           )
           Spacer(modifier = Modifier.height(16.dp))
           Text(
-            text = "Connecting to ${selectedServer?.name ?: "device"}...",
+            text = "Conectando con ${selectedServer?.name ?: "la cámara"}...",
             color = TextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
@@ -314,7 +329,7 @@ fun ControllerModeScreen(
           )
           Spacer(modifier = Modifier.height(16.dp))
           Text(
-            text = "Cancel",
+            text = "Cancelar",
             color = NeonCyan,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
@@ -348,13 +363,13 @@ fun ControllerModeScreen(
               discoveredServers.clear()
               nsdHelper.discoverServices()
             }) {
-              Icon(imageVector = Icons.Default.Refresh, contentDescription = "Rescan", tint = NeonCyan)
+              Icon(imageVector = Icons.Default.Refresh, contentDescription = "Buscar nuevamente", tint = NeonCyan)
             }
           }
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = if (connectionState is ControllerConnection.ConnectionState.Error) {
-              "Couldn't connect to ${selectedServer?.name ?: "that device"}: ${(connectionState as ControllerConnection.ConnectionState.Error).message}"
+              "No se pudo conectar: ${(connectionState as ControllerConnection.ConnectionState.Error).message}"
             } else {
               discoveryMessage
             },
@@ -363,7 +378,7 @@ fun ControllerModeScreen(
             lineHeight = 16.sp
           )
           Spacer(modifier = Modifier.height(16.dp))
-          if (discoveredServers.isEmpty() ||
+          if (manualMode || discoveredServers.isEmpty() ||
               discoveredServers.any { PairingStore.tokenFor(context, it.name) == null }) {
             OutlinedTextField(
               value = pairingPin,
@@ -385,13 +400,13 @@ fun ControllerModeScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.Wifi,
-                contentDescription = "Scanning",
+                contentDescription = "Buscando cámaras",
                 tint = NeonPurple,
                 modifier = Modifier.size(40.dp).alpha(alphaPulse)
               )
               Spacer(modifier = Modifier.height(16.dp))
               Text(
-                text = "No camera servers found yet.\nOpen Mel in Camera Server mode on the other device.",
+                text = "No aparece ninguna cámara.\nAbre Mel en el teléfono del trípode.",
                 color = TextSecondary,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -411,7 +426,7 @@ fun ControllerModeScreen(
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
                     .clickable(enabled = pairingPin.length == 6 || PairingStore.tokenFor(context, server.name) != null) {
-                      autoAttempted = server.name
+                      autoRetryCount = ReconnectPolicy.MAX_AUTOMATIC_ATTEMPTS
                       selectedServer = server
                       controllerConnection.connect(server.name, server.ip, server.port, pairingPin)
                     }
@@ -430,6 +445,60 @@ fun ControllerModeScreen(
                 }
               }
             }
+          }
+          Spacer(Modifier.height(16.dp))
+          Text(
+            text = if (manualMode) "Ocultar conexión manual" else "¿No aparece? Conectar por IP",
+            color = NeonCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { manualMode = !manualMode }
+          )
+          if (manualMode) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+              OutlinedTextField(
+                value = manualIp,
+                onValueChange = { manualIp = it.filter { c -> c.isDigit() || c == '.' }.take(15) },
+                label = { Text("IP de la cámara") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+              )
+              OutlinedTextField(
+                value = manualPort,
+                onValueChange = { manualPort = it.filter(Char::isDigit).take(5) },
+                label = { Text("Puerto") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(110.dp)
+              )
+            }
+            val validIp = manualIp.split(".").let { parts ->
+              parts.size == 4 && parts.all { part ->
+                part.toIntOrNull()?.let { it in 0..255 } == true
+              }
+            }
+            val portNumber = manualPort.toIntOrNull()
+            val manualName = "Mel manual ($manualIp)"
+            val canConnect = validIp && portNumber != null && portNumber in 1..65535 &&
+                (pairingPin.length == 6 || PairingStore.tokenFor(context, manualName) != null)
+            Spacer(Modifier.height(10.dp))
+            Text(
+              text = "Conectar con esta dirección",
+              color = if (canConnect) NeonCyan else TextSecondary,
+              fontWeight = FontWeight.Bold, fontSize = 14.sp,
+              modifier = Modifier
+                .clickable(enabled = canConnect) {
+                  val target = DiscoveredServer(manualName, manualIp, portNumber!!)
+                  autoRetryCount = 4
+                  selectedServer = target
+                  controllerConnection.connect(target.name, target.ip, target.port, pairingPin)
+                }
+                .padding(vertical = 8.dp)
+            )
+            Text(
+              "La IP y el puerto aparecen en la pantalla del teléfono cámara.",
+              color = TextSecondary, fontSize = 11.sp
+            )
           }
         }
       }
@@ -475,7 +544,7 @@ fun ControllerModeScreen(
         }) {
           Icon(
             imageVector = Icons.Default.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = "Volver",
             tint = TextPrimary
           )
         }
@@ -561,14 +630,14 @@ fun ControllerModeScreen(
           ) {
             OverlayIconButton(
               icon = Icons.Default.CropRotate,
-              contentDescription = "Rotate Viewfinder",
+              contentDescription = "Girar imagen",
               tint = NeonCyan,
               onClick = { controllerConnection.setRotation((cameraRotation + 90) % 360) }
             )
             Spacer(modifier = Modifier.width(8.dp))
             OverlayIconButton(
               icon = if (isTorchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
-              contentDescription = "Toggle Flash",
+              contentDescription = "Activar o desactivar flash",
               tint = if (isTorchOn) NeonCyan else TextSecondary,
               onClick = { controllerConnection.sendCommand("TOGGLE_TORCH") }
             )
@@ -662,7 +731,7 @@ fun ControllerModeScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = "Gallery",
+                contentDescription = "Galería",
                 tint = if (isConnected) TextPrimary else TextSecondary,
                 modifier = Modifier.size(22.dp)
               )
@@ -713,7 +782,7 @@ fun ControllerModeScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.SwitchCamera,
-                  contentDescription = "Switch Lens",
+                  contentDescription = "Cambiar cámara",
                   tint = if (canSwitchLens) TextPrimary else TextSecondary,
                   modifier = Modifier.size(22.dp)
                 )
@@ -746,7 +815,7 @@ fun ControllerModeScreen(
 
   if (showInstructions) {
     InstructionsDialog(
-      title = "Controller Operator Guide",
+      title = "Guía de control remoto",
       instructions = listOf(
         "Tap the shutter button to capture a photo, or switch to Video mode to start/stop recording.",
         "Toggle the lens switcher to cycle between available cameras on the server.",
