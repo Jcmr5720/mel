@@ -1,10 +1,11 @@
-# Mel 1.1 — cámara remota para Android
+# Mel 1.2 — cámara remota para Android
 
 Mel permite usar un teléfono en el trípode como cámara y un segundo Android como controlador, **sin internet**. Deriva del proyecto [RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo licencia GNU GPL-3.0.
 
 ## Funciones incluidas
 
 - Pantalla inicial sencilla con **dos opciones centradas**: Usar como cámara y Controlar cámara.
+- Controles que respetan las barras nativas de navegación y el teclado de Android; el obturador no tapa la selección de cámaras ni el acceso manual.
 - Descubrimiento de cámaras mediante mDNS en Wi-Fi local, con conexión manual por **IP y puerto** cuando el descubrimiento falla.
 - Autorización por PIN temporal de 6 dígitos, tokens independientes para cada teléfono controlador, bloqueo temporal tras múltiples intentos incorrectos y opción **Olvidar controladores vinculados** en el teléfono cámara.
 - Reconexión con cuatro intentos escalonados, reutilización de IP conocida y respeto al botón Desconectar.
@@ -37,6 +38,12 @@ Los originales se guardan en `DCIM/Mel` en el teléfono cámara. Las descargas s
 - Solo se acepta un controlador activo por teléfono cámara.
 - La disponibilidad de lentes, calidad de video y zoom depende del dispositivo.
 - Las pruebas unitarias cubren el protocolo, intentos de PIN y política de reconexión, y GitHub Actions ejecuta compilación y pruebas. **Aún faltan pruebas físicas con dos teléfonos** de latencia, notificaciones, recuperación de red y consumo. Los 24 FPS son un límite de codificación, no una medición real. Se mantiene MJPEG mientras no existan mediciones que justifiquen reemplazarlo por H.264.
+
+## Firma y actualizaciones
+
+Desde Mel 1.2 las APK de distribución deben usar una **clave permanente**, no la firma temporal de depuración. El propietario dispone de su respaldo privado. La configuración de los cuatro secretos necesarios en GitHub Actions se explica en [FIRMA.md](FIRMA.md). Sin estos secretos, el workflow de release genera solamente una APK sin firmar (no instalable); no publiques ni compartas la clave privada en GitHub.
+
+Las APK anteriores firmadas con otra clave requieren desinstalar Mel una única vez para pasar a la firma permanente. Desde entonces, las próximas APK firmadas con **esa misma clave** y número de versión superior podrán actualizar sin desinstalar.
 
 ## Compilar y probar
 
