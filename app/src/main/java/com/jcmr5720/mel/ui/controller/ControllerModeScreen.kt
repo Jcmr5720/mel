@@ -141,13 +141,16 @@ fun ControllerModeScreen(
   var captureMode by remember { mutableStateOf(CaptureMode.PHOTO) }
   var pairingPin by remember { mutableStateOf("") }
   var draggedZoom by remember { mutableStateOf<Float?>(null) }
-  var autoAttempted by remember { mutableStateOf<String?>(null) }
+  var autoRetryCount by remember { mutableStateOf(0) }
+  var manualMode by remember { mutableStateOf(false) }
+  var manualIp by remember { mutableStateOf("") }
+  var manualPort by remember { mutableStateOf("") }
 
   // Trigger instructions dialog when successfully connected
   LaunchedEffect(connectionState) {
     if (connectionState is ControllerConnection.ConnectionState.Connected) {
       pairingPin = ""
-      autoAttempted = null
+      autoRetryCount = 0
     }
   }
 
@@ -165,9 +168,8 @@ fun ControllerModeScreen(
       discoveryMessage = "Buscando cámaras cercanas..."
     }
     nsdHelper.onServiceResolved = { name, ip, port ->
-      if (discoveredServers.none { it.ip == ip && it.port == port }) {
-        discoveredServers.add(DiscoveredServer(name, ip, port))
-      }
+      discoveredServers.removeAll { it.name == name }
+      discoveredServers.add(DiscoveredServer(name, ip, port))
     }
     nsdHelper.onServiceLost = { name ->
       discoveredServers.removeAll { it.name == name }
@@ -236,14 +238,27 @@ fun ControllerModeScreen(
 
   val isConnected = connectionState is ControllerConnection.ConnectionState.Connected
 
+  // Hasta cuatro reintentos con espera progresiva y respeto a desconexiones manuales.
   LaunchedEffect(discoveredServers.toList(), connectionState) {
-    if (connectionState is ControllerConnection.ConnectionState.Disconnected && controllerConnection.canAutoReconnect) {
-      val preferred = PairingStore.preferredDevice(context)
-      val saved = discoveredServers.firstOrNull { it.name == preferred && PairingStore.tokenFor(context, it.name) != null }
-      if (saved != null && autoAttempted != saved.name) {
-        autoAttempted = saved.name
-        selectedServer = saved
-        controllerConnection.connect(saved.name, saved.ip, saved.port)
+    val failed = connectionState as? ControllerConnection.ConnectionState.Error
+    if (!controllerConnection.canAutoReconnect ||
+        connectionState is ControllerConnection.ConnectionState.Connected ||
+        connectionState is ControllerConnection.ConnectionState.Connecting ||
+        (failed != null && (failed.message.contains("Autorización") ||
+            failed.message.contains("Demasiados intentos")))) return@LaunchedEffect
+
+    val preferred = PairingStore.preferredDevice(context)
+    val token = preferred?.let { PairingStore.tokenFor(context, it) }
+    if (preferred != null && token != null && autoRetryCount < 4) {
+      val found = discoveredServers.firstOrNull { it.name == preferred }
+      val endpoint = PairingStore.endpointFor(context, preferred)
+      val target = found ?: endpoint?.let { DiscoveredServer(preferred, it.first, it.second) }
+      if (target != null) {
+        delay(listOf(0L, 800L, 1800L, 3500L)[autoRetryCount])
+        if (!controllerConnection.canAutoReconnect) return@LaunchedEffect
+        autoRetryCount++
+        selectedServer = target
+        controllerConnection.connect(target.name, target.ip, target.port)
       }
     }
   }
@@ -314,7 +329,7 @@ fun ControllerModeScreen(
           )
           Spacer(modifier = Modifier.height(16.dp))
           Text(
-            text = "Cancel",
+            text = "Cancelar",
             color = NeonCyan,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
@@ -348,7 +363,7 @@ fun ControllerModeScreen(
               discoveredServers.clear()
               nsdHelper.discoverServices()
             }) {
-              Icon(imageVector = Icons.Default.Refresh, contentDescription = "Rescan", tint = NeonCyan)
+              Icon(imageVector = Icons.Default.Refresh, contentDescription = "Buscar nuevamente", tint = NeonCyan)
             }
           }
           Spacer(modifier = Modifier.height(4.dp))
@@ -391,7 +406,7 @@ fun ControllerModeScreen(
               )
               Spacer(modifier = Modifier.height(16.dp))
               Text(
-                text = "No camera servers found yet.\nOpen Mel in Camera Server mode on the other device.",
+                text = "No aparece ninguna cámara.\nAbre Mel en el teléfono del trípode.",
                 color = TextSecondary,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
@@ -411,7 +426,7 @@ fun ControllerModeScreen(
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
                     .clickable(enabled = pairingPin.length == 6 || PairingStore.tokenFor(context, server.name) != null) {
-                      autoAttempted = server.name
+                      autoRetryCount = 4
                       selectedServer = server
                       controllerConnection.connect(server.name, server.ip, server.port, pairingPin)
                     }
