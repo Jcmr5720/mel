@@ -92,7 +92,7 @@ class ControllerConnection(private val context: Context) {
         object Disconnected : ConnectionState
         object Connecting : ConnectionState
         object Connected : ConnectionState
-        data class Error(val message: String) : ConnectionState
+        data class Error(val message: String, val retryable: Boolean = true) : ConnectionState
     }
 
     companion object {
@@ -111,7 +111,7 @@ class ControllerConnection(private val context: Context) {
             !token.isNullOrEmpty() -> "AUTH_TOKEN:$clientId:$token"
             else -> {
                 _connectionStatus.value = ConnectionState.Error(
-                    "Introduce el PIN del teléfono cámara para emparejar."
+                    "Introduce el PIN del teléfono cámara para emparejar.", retryable = false
                 )
                 return
             }
@@ -350,15 +350,16 @@ class ControllerConnection(private val context: Context) {
                                     statusMessage == "AUTH_FAILED" -> {
                                         connectedDeviceName?.let { PairingStore.forget(context, it) }
                                         _connectionStatus.value = ConnectionState.Error(
-                                            "Autorización rechazada. Comprueba el PIN en la cámara."
+                                            "Autorización rechazada. Comprueba el PIN en la cámara.",
+                                            retryable = false
                                         )
                                         MelNotifications.showController(context, false)
                                     }
                                     statusMessage == "AUTH_LOCKED" -> {
-                                        _connectionStatus.value = ConnectionState.Error("Demasiados intentos. Espera un minuto.")
+                                        _connectionStatus.value = ConnectionState.Error("Demasiados intentos. Espera un minuto.", retryable = false)
                                     }
                                     statusMessage == "AUTH_REQUIRED" -> {
-                                        _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.")
+                                        _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.", retryable = false)
                                     }
                                     statusMessage.startsWith("CAMERA_LIST:") -> {
                                         val listStr = statusMessage.removePrefix("CAMERA_LIST:")
