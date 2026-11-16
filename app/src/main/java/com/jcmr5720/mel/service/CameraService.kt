@@ -82,6 +82,8 @@ class CameraService : Service(), LifecycleOwner {
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val writeLock = Any()
+    @Volatile private var activeClientAuthorized = false
+    private var invalidPinAttempts = 0
 
     @Volatile
     private var isWritingFrame = false
@@ -95,6 +97,7 @@ class CameraService : Service(), LifecycleOwner {
         val isRunning = MutableStateFlow(false)
         val serverPort = MutableStateFlow(0)
         val clientConnected = MutableStateFlow(false)
+        val pairingCode = MutableStateFlow("------")
         val clientIp = MutableStateFlow<String?>(null)
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
@@ -114,6 +117,7 @@ class CameraService : Service(), LifecycleOwner {
         super.onCreate()
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         nsdHelper = NsdHelper(this)
+        pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
         systemMessage.value = "Starting service..."
 
@@ -200,13 +204,15 @@ class CameraService : Service(), LifecycleOwner {
     private fun handleClient(socket: Socket) {
         closeActiveClient()
 
+        activeClientAuthorized = false
+        invalidPinAttempts = 0
         activeClientSocket = socket
-        clientConnected.value = true
+        clientConnected.value = false
         clientIp.value = socket.inetAddress.hostAddress
         systemMessage.value = "Client connected from ${socket.inetAddress.hostAddress}"
         Log.d(TAG, "Client connected: ${socket.inetAddress.hostAddress}")
 
-        sendCameraDetails()
+        // The camera waits for an authorized controller before streaming.
 
         serviceScope.launch(Dispatchers.IO) {
             try {
@@ -233,6 +239,7 @@ class CameraService : Service(), LifecycleOwner {
                 }
             }
             activeClientSocket = null
+            activeClientAuthorized = false
             clientConnected.value = false
             clientIp.value = null
             systemMessage.value = "Client disconnected"
@@ -240,7 +247,32 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun handleCommand(command: String) {
-        Log.d(TAG, "Received command: $command")
+        if (command.startsWith("AUTH:")) {
+            if (activeClientAuthorized) return
+            if (command.removePrefix("AUTH:") == pairingCode.value) {
+                activeClientAuthorized = true
+                clientConnected.value = true
+                invalidPinAttempts = 0
+                systemMessage.value = "Controlador autorizado"
+                sendFeedbackToClient("AUTH_OK")
+                sendCameraDetails()
+            } else {
+                invalidPinAttempts++
+                sendFeedbackToClient("AUTH_FAILED")
+                if (invalidPinAttempts >= 3) {
+                    serviceScope.launch {
+                        kotlinx.coroutines.delay(250)
+                        closeActiveClient()
+                    }
+                }
+            }
+            return
+        }
+        if (!activeClientAuthorized) {
+            sendFeedbackToClient("AUTH_REQUIRED")
+            return
+        }
+        Log.d(TAG, "Received authorized command: $command")
         when {
             command == "TAKE_PHOTO" -> takePhoto()
             command == "START_RECORDING" -> startRecording()
@@ -297,7 +329,7 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun writeFrameToClient(jpegBytes: ByteArray) {
-        if (!isStreamingEnabled) return
+        if (!activeClientAuthorized || !isStreamingEnabled) return
         if (isWritingFrame) return
         val client = activeClientSocket ?: return
         if (client.isClosed) return
@@ -486,6 +518,7 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun sendCameraDetails() {
+        if (!activeClientAuthorized) return
         val provider = cameraProvider ?: return
         val available = provider.availableCameraInfos
         val cameraNames = available.mapIndexed { index, info ->
