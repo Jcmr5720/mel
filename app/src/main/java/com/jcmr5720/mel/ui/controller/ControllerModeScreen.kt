@@ -54,6 +54,9 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -146,7 +149,8 @@ fun ControllerModeScreen(
   // 2. Discover available Camera Servers via mDNS and let the user pick one,
   // rather than auto-connecting to whichever server answers first — with more
   // than one server/controller active on the network, that could pair the wrong pair.
-  var discoveryMessage by remember { mutableStateOf("Scanning for Camera Servers on Wi-Fi...") }
+  var pairingPin by remember { mutableStateOf("") }
+  var discoveryMessage by remember { mutableStateOf("Buscando cámaras Mel en Wi-Fi...") }
   val discoveredServers = remember { mutableStateListOf<DiscoveredServer>() }
   var selectedServer by remember { mutableStateOf<DiscoveredServer?>(null) }
   val nsdHelper = remember { NsdHelper(context) }
@@ -341,7 +345,17 @@ fun ControllerModeScreen(
             fontSize = 12.sp,
             lineHeight = 16.sp
           )
-          Spacer(modifier = Modifier.height(20.dp))
+          Spacer(modifier = Modifier.height(16.dp))
+          OutlinedTextField(
+            value = pairingPin,
+            onValueChange = { pairingPin = it.filter { c -> c.isDigit() }.take(6) },
+            label = { Text("PIN del teléfono cámara") },
+            supportingText = { Text("Consulta los 6 dígitos en el celular del trípode", color = TextSecondary) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+            modifier = Modifier.fillMaxWidth()
+          )
+          Spacer(modifier = Modifier.height(12.dp))
 
           if (discoveredServers.isEmpty()) {
             Column(
@@ -376,9 +390,9 @@ fun ControllerModeScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-                    .clickable {
+                    .clickable(enabled = pairingPin.length == 6) {
                       selectedServer = server
-                      controllerConnection.connect(server.ip, server.port)
+                      controllerConnection.connect(server.ip, server.port, pairingPin)
                     }
                     .padding(16.dp),
                   verticalAlignment = Alignment.CenterVertically
