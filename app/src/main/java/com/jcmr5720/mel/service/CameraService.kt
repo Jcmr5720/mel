@@ -43,6 +43,9 @@ import androidx.lifecycle.LifecycleRegistry
 import com.jcmr5720.mel.MainActivity
 import com.jcmr5720.mel.camera.YuvToJpegConverter
 import com.jcmr5720.mel.net.NsdHelper
+import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.notification.MelNotifications
+import com.jcmr5720.mel.notification.MelCameraTile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,6 +90,7 @@ class CameraService : Service(), LifecycleOwner {
 
     @Volatile
     private var isWritingFrame = false
+    private var lastFrameEncodeMs = 0L
 
     companion object {
         private const val TAG = "CameraService"
@@ -119,9 +123,9 @@ class CameraService : Service(), LifecycleOwner {
         nsdHelper = NsdHelper(this)
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
+        MelCameraTile.notifyStateChanged(this)
         systemMessage.value = "Starting service..."
 
-        createNotificationChannel()
         startForegroundServiceWithNotification()
 
         startServerSocket()
@@ -136,45 +140,25 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    private fun createNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                "Mel Service Channel",
-                NotificationManager.IMPORTANCE_LOW
-            ).apply {
-                description = "Keeps the Mel Server running in the background."
-            }
-            val manager = getSystemService(NotificationManager::class.java)
-            manager.createNotificationChannel(channel)
-        }
-    }
-
     private fun startForegroundServiceWithNotification() {
-        val notificationIntent = Intent(this, MainActivity::class.java)
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            notificationIntent,
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        )
-
-        val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Mel Server Active")
-            .setContentText("Camera stream and recording triggers are running.")
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
-            .setContentIntent(pendingIntent)
-            .setOngoing(true)
-            .build()
-
+        MelNotifications.markCameraStarted(this)
+        val notification = MelNotifications.cameraForeground(this, false)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(
-                NOTIFICATION_ID,
-                notification,
+                MelNotifications.CAMERA_FOREGROUND_ID, notification,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             )
         } else {
-            startForeground(NOTIFICATION_ID, notification)
+            startForeground(MelNotifications.CAMERA_FOREGROUND_ID, notification)
+        }
+    }
+
+    private fun updateCameraNotification() {
+        if (isRunning.value) {
+            getSystemService(NotificationManager::class.java).notify(
+                MelNotifications.CAMERA_FOREGROUND_ID,
+                MelNotifications.cameraForeground(this, clientConnected.value)
+            )
         }
     }
 
@@ -207,6 +191,8 @@ class CameraService : Service(), LifecycleOwner {
         activeClientAuthorized = false
         invalidPinAttempts = 0
         activeClientSocket = socket
+        socket.tcpNoDelay = true
+        isStreamingEnabled = true
         clientConnected.value = false
         clientIp.value = socket.inetAddress.hostAddress
         systemMessage.value = "Client connected from ${socket.inetAddress.hostAddress}"
@@ -224,13 +210,14 @@ class CameraService : Service(), LifecycleOwner {
             } catch (e: Exception) {
                 Log.e(TAG, "Client socket read error", e)
             } finally {
-                closeActiveClient()
+                closeActiveClient(socket)
             }
         }
     }
 
-    private fun closeActiveClient() {
+    private fun closeActiveClient(expectedSocket: Socket? = null) {
         synchronized(writeLock) {
+            if (expectedSocket != null && activeClientSocket !== expectedSocket) return
             activeClientSocket?.let {
                 try {
                     it.close()
@@ -241,20 +228,27 @@ class CameraService : Service(), LifecycleOwner {
             activeClientSocket = null
             activeClientAuthorized = false
             clientConnected.value = false
+            updateCameraNotification()
             clientIp.value = null
             systemMessage.value = "Client disconnected"
         }
     }
 
     private fun handleCommand(command: String) {
-        if (command.startsWith("AUTH:")) {
+        if (command.startsWith("AUTH:") || command.startsWith("AUTH_TOKEN:")) {
             if (activeClientAuthorized) return
-            if (command.removePrefix("AUTH:") == pairingCode.value) {
+            val allowed = if (command.startsWith("AUTH_TOKEN:")) {
+                command.removePrefix("AUTH_TOKEN:") == PairingStore.serverToken(this)
+            } else {
+                command.removePrefix("AUTH:") == pairingCode.value
+            }
+            if (allowed) {
                 activeClientAuthorized = true
                 clientConnected.value = true
+                updateCameraNotification()
                 invalidPinAttempts = 0
                 systemMessage.value = "Controlador autorizado"
-                sendFeedbackToClient("AUTH_OK")
+                sendFeedbackToClient("AUTH_OK:" + PairingStore.serverToken(this))
                 sendCameraDetails()
             } else {
                 invalidPinAttempts++
@@ -391,11 +385,21 @@ class CameraService : Service(), LifecycleOwner {
                     .build()
 
                 imageAnalysis!!.setAnalyzer(cameraExecutor) { imageProxy ->
-                    val jpegBytes = YuvToJpegConverter.convertYuvToJpeg(imageProxy, 70)
-                    if (jpegBytes != null) {
-                        writeFrameToClient(jpegBytes)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!activeClientAuthorized || !isStreamingEnabled ||
+                        isWritingFrame || now - lastFrameEncodeMs < 42L) {
+                        imageProxy.close()
+                        return@setAnalyzer
                     }
-                    imageProxy.close()
+                    lastFrameEncodeMs = now
+                    try {
+                        // Preview optimizada: 24 fps como máximo; los originales
+                        // siguen usando ImageCapture en máxima calidad.
+                        YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)
+                            ?.let { writeFrameToClient(it) }
+                    } finally {
+                        imageProxy.close()
+                    }
                 }
 
                 // 2. High-res snapshots
@@ -672,6 +676,7 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onDestroy() {
         isRunning.value = false
+        MelCameraTile.notifyStateChanged(this)
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
 
         // Cleanup telemetry
@@ -693,6 +698,7 @@ class CameraService : Service(), LifecycleOwner {
         cameraExecutor.shutdown()
         serviceJob.cancel()
         super.onDestroy()
+        MelNotifications.showCameraIdle(this)
     }
 
     private fun startTelemetryUpdates() {

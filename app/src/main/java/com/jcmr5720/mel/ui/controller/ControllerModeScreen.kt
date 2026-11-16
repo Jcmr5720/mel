@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.net.ControllerConnection
 import com.jcmr5720.mel.net.NsdHelper
+import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.main.DarkBg
 import com.jcmr5720.mel.ui.main.GlassBg
@@ -138,26 +139,30 @@ fun ControllerModeScreen(
 
   var showInstructions by remember { mutableStateOf(false) }
   var captureMode by remember { mutableStateOf(CaptureMode.PHOTO) }
+  var pairingPin by remember { mutableStateOf("") }
+  var draggedZoom by remember { mutableStateOf<Float?>(null) }
+  var autoAttempted by remember { mutableStateOf<String?>(null) }
 
   // Trigger instructions dialog when successfully connected
   LaunchedEffect(connectionState) {
     if (connectionState is ControllerConnection.ConnectionState.Connected) {
-      showInstructions = true
+      pairingPin = ""
+      autoAttempted = null
     }
   }
 
   // 2. Discover available Camera Servers via mDNS and let the user pick one,
   // rather than auto-connecting to whichever server answers first — with more
   // than one server/controller active on the network, that could pair the wrong pair.
-  var pairingPin by remember { mutableStateOf("") }
   var discoveryMessage by remember { mutableStateOf("Buscando cámaras Mel en Wi-Fi...") }
   val discoveredServers = remember { mutableStateListOf<DiscoveredServer>() }
   var selectedServer by remember { mutableStateOf<DiscoveredServer?>(null) }
   val nsdHelper = remember { NsdHelper(context) }
 
   DisposableEffect(Unit) {
+    controllerConnection.enableAutoReconnect()
     nsdHelper.onDiscoveryStarted = {
-      discoveryMessage = "Scanning for Camera Servers on Wi-Fi..."
+      discoveryMessage = "Buscando cámaras cercanas..."
     }
     nsdHelper.onServiceResolved = { name, ip, port ->
       if (discoveredServers.none { it.ip == ip && it.port == port }) {
@@ -230,6 +235,18 @@ fun ControllerModeScreen(
   }
 
   val isConnected = connectionState is ControllerConnection.ConnectionState.Connected
+
+  LaunchedEffect(discoveredServers.toList(), connectionState) {
+    if (connectionState is ControllerConnection.ConnectionState.Disconnected && controllerConnection.canAutoReconnect) {
+      val preferred = PairingStore.preferredDevice(context)
+      val saved = discoveredServers.firstOrNull { it.name == preferred && PairingStore.tokenFor(context, it.name) != null }
+      if (saved != null && autoAttempted != saved.name) {
+        autoAttempted = saved.name
+        selectedServer = saved
+        controllerConnection.connect(saved.name, saved.ip, saved.port)
+      }
+    }
+  }
   val (minZoom, maxZoom) = zoomLimits
 
   // Only scan while not connected: stop once paired, and resume automatically
@@ -326,7 +343,7 @@ fun ControllerModeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
-            Text(text = "Select a Camera Server", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(text = "Selecciona tu cámara", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             IconButton(onClick = {
               discoveredServers.clear()
               nsdHelper.discoverServices()
@@ -346,15 +363,18 @@ fun ControllerModeScreen(
             lineHeight = 16.sp
           )
           Spacer(modifier = Modifier.height(16.dp))
-          OutlinedTextField(
-            value = pairingPin,
-            onValueChange = { pairingPin = it.filter { c -> c.isDigit() }.take(6) },
-            label = { Text("PIN del teléfono cámara") },
-            supportingText = { Text("Consulta los 6 dígitos en el celular del trípode", color = TextSecondary) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth()
-          )
+          if (discoveredServers.isEmpty() ||
+              discoveredServers.any { PairingStore.tokenFor(context, it.name) == null }) {
+            OutlinedTextField(
+              value = pairingPin,
+              onValueChange = { pairingPin = it.filter { c -> c.isDigit() }.take(6) },
+              label = { Text("PIN (solo la primera vez)") },
+              supportingText = { Text("Lo encontrarás en el teléfono del trípode", color = TextSecondary) },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+              modifier = Modifier.fillMaxWidth()
+            )
+          }
           Spacer(modifier = Modifier.height(12.dp))
 
           if (discoveredServers.isEmpty()) {
@@ -390,9 +410,10 @@ fun ControllerModeScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-                    .clickable(enabled = pairingPin.length == 6) {
+                    .clickable(enabled = pairingPin.length == 6 || PairingStore.tokenFor(context, server.name) != null) {
+                      autoAttempted = server.name
                       selectedServer = server
-                      controllerConnection.connect(server.ip, server.port, pairingPin)
+                      controllerConnection.connect(server.name, server.ip, server.port, pairingPin)
                     }
                     .padding(16.dp),
                   verticalAlignment = Alignment.CenterVertically
@@ -401,6 +422,9 @@ fun ControllerModeScreen(
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(text = server.name, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                      if (PairingStore.tokenFor(context, server.name) != null) {
+                        Text("Emparejada · conexión rápida", color = NeonCyan, fontSize = 11.sp)
+                      }
                     Text(text = "${server.ip}:${server.port}", color = TextSecondary, fontSize = 11.sp)
                   }
                 }
@@ -574,7 +598,7 @@ fun ControllerModeScreen(
                           .clip(RoundedCornerShape(8.dp))
                           .background(if (isSelected) NeonCyan else Color.Black.copy(alpha = 0.4f))
                           .border(1.dp, if (isSelected) NeonCyan else GlassBorder, RoundedCornerShape(8.dp))
-                          .clickable { controllerConnection.sendCommand("SET_ZOOM:$preset") }
+                          .clickable { draggedZoom = null; controllerConnection.setZoom(preset, immediate = true) }
                           .padding(horizontal = 8.dp, vertical = 4.dp)
                       ) {
                         Text(
@@ -590,8 +614,15 @@ fun ControllerModeScreen(
               }
 
               Slider(
-                value = currentZoom,
-                onValueChange = { valZoom -> controllerConnection.sendCommand("SET_ZOOM:$valZoom") },
+                value = (draggedZoom ?: currentZoom).coerceIn(minZoom, maxZoom),
+                onValueChange = { valZoom ->
+                  draggedZoom = valZoom
+                  controllerConnection.setZoom(valZoom)
+                },
+                onValueChangeFinished = {
+                  controllerConnection.setZoom(draggedZoom ?: currentZoom, immediate = true)
+                  draggedZoom = null
+                },
                 valueRange = minZoom..maxZoom,
                 colors = SliderDefaults.colors(
                   activeTrackColor = NeonCyan,

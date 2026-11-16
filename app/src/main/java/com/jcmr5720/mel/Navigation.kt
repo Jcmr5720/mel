@@ -2,6 +2,7 @@ package com.jcmr5720.mel
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.navigation3.runtime.entryProvider
@@ -11,12 +12,21 @@ import com.jcmr5720.mel.ui.camera.CameraModeScreen
 import com.jcmr5720.mel.ui.controller.ControllerModeScreen
 import com.jcmr5720.mel.ui.gallery.GalleryScreen
 import com.jcmr5720.mel.ui.main.MainScreen
+import com.jcmr5720.mel.notification.MelNotifications
+import com.jcmr5720.mel.net.ControllerSession
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(initialMode: String? = null) {
   val context = androidx.compose.ui.platform.LocalContext.current
   val backStack = rememberNavBackStack(Main)
-  val sharedControllerConnection = remember { com.jcmr5720.mel.net.ControllerConnection(context.applicationContext) }
+  val sharedControllerConnection = remember { ControllerSession.get(context.applicationContext) }
+
+  LaunchedEffect(initialMode) {
+    when (initialMode) {
+      MelNotifications.MODE_CAMERA -> if (backStack.lastOrNull() != CameraMode) backStack.add(CameraMode)
+      MelNotifications.MODE_CONTROLLER -> if (backStack.lastOrNull() != ControllerMode) backStack.add(ControllerMode)
+    }
+  }
 
   NavDisplay(
     backStack = backStack,
