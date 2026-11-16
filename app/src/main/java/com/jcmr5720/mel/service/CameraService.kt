@@ -21,6 +21,8 @@ import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.annotation.OptIn
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ExperimentalGetImage
+import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.SurfaceOrientedMeteringPointFactory
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -42,6 +44,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.jcmr5720.mel.MainActivity
 import com.jcmr5720.mel.camera.YuvToJpegConverter
+import com.jcmr5720.mel.camera.CameraControls
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.net.AccessProtocol
@@ -55,6 +58,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.Job
+import java.util.concurrent.TimeUnit
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
@@ -84,6 +90,7 @@ class CameraService : Service(), LifecycleOwner {
     private var isStreamingEnabled = true
     private var telemetryJob: kotlinx.coroutines.Job? = null
     private var isFlashEnabled = false
+    private var pendingPhoto: Job? = null
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val writeLock = Any()
@@ -281,6 +288,8 @@ class CameraService : Service(), LifecycleOwner {
                 try { it.close() } catch (_: IOException) {}
             }
             activeClientSocket = null
+            pendingPhoto?.cancel()
+            pendingPhoto = null
             activeClientAuthorized = false
             clientConnected.value = false
             clientIp.value = null
@@ -306,7 +315,32 @@ class CameraService : Service(), LifecycleOwner {
     private fun handleCommand(socket: Socket, command: String) {
         if (activeClientSocket !== socket || !activeClientAuthorized) return
         when {
-            command == "TAKE_PHOTO" -> takePhoto()
+            command == "TAKE_PHOTO" -> schedulePhoto(0)
+            command.startsWith("TAKE_PHOTO_DELAY:") -> {
+                command.substringAfter("TAKE_PHOTO_DELAY:").toIntOrNull()
+                    ?.let { CameraControls.safeTimer(it) }
+                    ?.let { schedulePhoto(it) }
+            }
+            command == "CANCEL_TIMER" -> {
+                pendingPhoto?.cancel()
+                pendingPhoto = null
+                sendFeedbackToClient("TIMER:0")
+            }
+            command.startsWith("FOCUS:") -> {
+                val values = command.substringAfter("FOCUS:").split(":")
+                val x = values.getOrNull(0)?.toFloatOrNull()
+                val y = values.getOrNull(1)?.toFloatOrNull()
+                if (x != null && y != null && x.isFinite() && y.isFinite() &&
+                    x in 0f..1f && y in 0f..1f) {
+                    ContextCompat.getMainExecutor(this).execute { focusAt(x, y) }
+                }
+            }
+            command.startsWith("SET_EXPOSURE:") -> {
+                val value = command.substringAfter("SET_EXPOSURE:").toIntOrNull()
+                if (value != null) {
+                    ContextCompat.getMainExecutor(this).execute { setExposure(value) }
+                }
+            }
             command == "START_RECORDING" -> startRecording()
             command == "STOP_RECORDING" -> stopRecording()
             command == "PAUSE_STREAM" -> {
@@ -357,6 +391,67 @@ class CameraService : Service(), LifecycleOwner {
                 }
             }
             else -> Log.w(TAG, "Unknown command: $command")
+        }
+    }
+
+    private fun focusAt(x: Float, y: Float) {
+        val cam = camera ?: return
+        try {
+            val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y)
+            val action = FocusMeteringAction.Builder(
+                point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            ).setAutoCancelDuration(5, TimeUnit.SECONDS).build()
+            val future = cam.cameraControl.startFocusAndMetering(action)
+            future.addListener({
+                try {
+                    sendFeedbackToClient(if (future.get().isFocusSuccessful) "FOCUS:OK" else "FOCUS:UNCONFIRMED")
+                } catch (_: Exception) {
+                    sendFeedbackToClient("FOCUS:UNAVAILABLE")
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (e: Exception) {
+            Log.w(TAG, "Enfoque no disponible", e)
+            sendFeedbackToClient("FOCUS:UNAVAILABLE")
+        }
+    }
+
+    private fun setExposure(requested: Int) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.exposureState
+        if (!state.isExposureCompensationSupported) return
+        val range = state.exposureCompensationRange
+        val index = CameraControls.safeExposure(requested, range.lower, range.upper) ?: return
+        try {
+            val future = cam.cameraControl.setExposureCompensationIndex(index)
+            future.addListener({
+                try {
+                    sendFeedbackToClient("EXPOSURE_VAL:${future.get()}")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Exposición no disponible", e)
+                }
+            }, ContextCompat.getMainExecutor(this))
+        } catch (e: Exception) {
+            Log.w(TAG, "Error ajustando exposición", e)
+        }
+    }
+
+    private fun schedulePhoto(seconds: Int) {
+        if (activeRecording != null || pendingPhoto?.isActive == true) return
+        if (seconds == 0) {
+            ContextCompat.getMainExecutor(this).execute { takePhoto() }
+            return
+        }
+        pendingPhoto = serviceScope.launch {
+            try {
+                for (remaining in seconds downTo 1) {
+                    sendFeedbackToClient("TIMER:$remaining")
+                    delay(1000)
+                }
+                sendFeedbackToClient("TIMER:0")
+                ContextCompat.getMainExecutor(this@CameraService).execute { takePhoto() }
+            } finally {
+                pendingPhoto = null
+            }
         }
     }
 
@@ -593,6 +688,11 @@ class CameraService : Service(), LifecycleOwner {
             }
             val presets = getPhysicalZoomPresets(cam.cameraInfo)
             sendFeedbackToClient("ZOOM_PRESETS:${presets.joinToString(",")}")
+            val exposure = cam.cameraInfo.exposureState
+            if (exposure.isExposureCompensationSupported) {
+                val range = exposure.exposureCompensationRange
+                sendFeedbackToClient("EXPOSURE_RANGE:${range.lower}:${range.upper}:${exposure.exposureCompensationIndex}")
+            }
         }
     }
 
