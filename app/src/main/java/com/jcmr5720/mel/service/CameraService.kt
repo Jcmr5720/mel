@@ -45,6 +45,7 @@ import com.jcmr5720.mel.camera.YuvToJpegConverter
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.notification.MelNotifications
+import com.jcmr5720.mel.notification.MelCameraTile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -122,6 +123,7 @@ class CameraService : Service(), LifecycleOwner {
         nsdHelper = NsdHelper(this)
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
+        MelCameraTile.notifyStateChanged(this)
         systemMessage.value = "Starting service..."
 
         startForegroundServiceWithNotification()
@@ -674,6 +676,7 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onDestroy() {
         isRunning.value = false
+        MelCameraTile.notifyStateChanged(this)
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
 
         // Cleanup telemetry
