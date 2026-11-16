@@ -89,6 +89,7 @@ import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.net.ControllerConnection
 import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.net.ReconnectPolicy
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.main.DarkBg
 import com.jcmr5720.mel.ui.main.GlassBg
@@ -244,17 +245,16 @@ fun ControllerModeScreen(
     if (!controllerConnection.canAutoReconnect ||
         connectionState is ControllerConnection.ConnectionState.Connected ||
         connectionState is ControllerConnection.ConnectionState.Connecting ||
-        (failed != null && (failed.message.contains("Autorización") ||
-            failed.message.contains("Demasiados intentos")))) return@LaunchedEffect
+        (failed != null && !failed.retryable)) return@LaunchedEffect
 
     val preferred = PairingStore.preferredDevice(context)
     val token = preferred?.let { PairingStore.tokenFor(context, it) }
-    if (preferred != null && token != null && autoRetryCount < 4) {
+    if (preferred != null && token != null && autoRetryCount < ReconnectPolicy.MAX_AUTOMATIC_ATTEMPTS) {
       val found = discoveredServers.firstOrNull { it.name == preferred }
       val endpoint = PairingStore.endpointFor(context, preferred)
       val target = found ?: endpoint?.let { DiscoveredServer(preferred, it.first, it.second) }
       if (target != null) {
-        delay(listOf(0L, 800L, 1800L, 3500L)[autoRetryCount])
+        delay(ReconnectPolicy.nextDelayMillis(autoRetryCount) ?: return@LaunchedEffect)
         if (!controllerConnection.canAutoReconnect) return@LaunchedEffect
         autoRetryCount++
         selectedServer = target
@@ -426,7 +426,7 @@ fun ControllerModeScreen(
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
                     .clickable(enabled = pairingPin.length == 6 || PairingStore.tokenFor(context, server.name) != null) {
-                      autoRetryCount = 4
+                      autoRetryCount = ReconnectPolicy.MAX_AUTOMATIC_ATTEMPTS
                       selectedServer = server
                       controllerConnection.connect(server.name, server.ip, server.port, pairingPin)
                     }
