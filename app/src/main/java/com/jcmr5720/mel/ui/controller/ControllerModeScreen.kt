@@ -88,6 +88,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.net.ControllerConnection
 import com.jcmr5720.mel.net.NsdHelper
+import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.main.DarkBg
 import com.jcmr5720.mel.ui.main.GlassBg
@@ -138,26 +139,30 @@ fun ControllerModeScreen(
 
   var showInstructions by remember { mutableStateOf(false) }
   var captureMode by remember { mutableStateOf(CaptureMode.PHOTO) }
+  var pairingPin by remember { mutableStateOf("") }
+  var draggedZoom by remember { mutableStateOf<Float?>(null) }
+  var autoAttempted by remember { mutableStateOf<String?>(null) }
 
   // Trigger instructions dialog when successfully connected
   LaunchedEffect(connectionState) {
     if (connectionState is ControllerConnection.ConnectionState.Connected) {
-      showInstructions = true
+      pairingPin = ""
+      autoAttempted = null
     }
   }
 
   // 2. Discover available Camera Servers via mDNS and let the user pick one,
   // rather than auto-connecting to whichever server answers first — with more
   // than one server/controller active on the network, that could pair the wrong pair.
-  var pairingPin by remember { mutableStateOf("") }
   var discoveryMessage by remember { mutableStateOf("Buscando cámaras Mel en Wi-Fi...") }
   val discoveredServers = remember { mutableStateListOf<DiscoveredServer>() }
   var selectedServer by remember { mutableStateOf<DiscoveredServer?>(null) }
   val nsdHelper = remember { NsdHelper(context) }
 
   DisposableEffect(Unit) {
+    controllerConnection.enableAutoReconnect()
     nsdHelper.onDiscoveryStarted = {
-      discoveryMessage = "Scanning for Camera Servers on Wi-Fi..."
+      discoveryMessage = "Buscando cámaras cercanas..."
     }
     nsdHelper.onServiceResolved = { name, ip, port ->
       if (discoveredServers.none { it.ip == ip && it.port == port }) {
@@ -230,6 +235,18 @@ fun ControllerModeScreen(
   }
 
   val isConnected = connectionState is ControllerConnection.ConnectionState.Connected
+
+  LaunchedEffect(discoveredServers.toList(), connectionState) {
+    if (connectionState is ControllerConnection.ConnectionState.Disconnected && controllerConnection.canAutoReconnect) {
+      val preferred = PairingStore.preferredDevice(context)
+      val saved = discoveredServers.firstOrNull { it.name == preferred && PairingStore.tokenFor(context, it.name) != null }
+      if (saved != null && autoAttempted != saved.name) {
+        autoAttempted = saved.name
+        selectedServer = saved
+        controllerConnection.connect(saved.name, saved.ip, saved.port)
+      }
+    }
+  }
   val (minZoom, maxZoom) = zoomLimits
 
   // Only scan while not connected: stop once paired, and resume automatically
