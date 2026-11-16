@@ -30,6 +30,7 @@ class ControllerConnection(private val context: Context) {
     private var zoomJob: Job? = null
     private val connectionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var connectedDeviceName: String? = null
+    @Volatile private var connectedEndpoint: Pair<String, Int>? = null
     @Volatile private var manualDisconnect = false
 
     val canAutoReconnect: Boolean get() = !manualDisconnect
@@ -117,6 +118,7 @@ class ControllerConnection(private val context: Context) {
         }
 
         connectedDeviceName = name
+        connectedEndpoint = ip to port
         _connectionStatus.value = ConnectionState.Connecting
         connectionScope.launch {
             val s = Socket()
@@ -338,6 +340,9 @@ class ControllerConnection(private val context: Context) {
                                         val issuedToken = statusMessage.removePrefix("AUTH_OK:")
                                         connectedDeviceName?.let { name ->
                                             PairingStore.remember(context, name, issuedToken)
+                                            connectedEndpoint?.let { endpoint ->
+                                                PairingStore.rememberEndpoint(context, name, endpoint.first, endpoint.second)
+                                            }
                                         }
                                         _connectionStatus.value = ConnectionState.Connected
                                         MelNotifications.showController(context, true)
