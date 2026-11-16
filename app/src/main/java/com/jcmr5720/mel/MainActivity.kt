@@ -15,12 +15,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
 import com.jcmr5720.mel.notification.MelNotifications
 import com.jcmr5720.mel.service.CameraService
 import com.jcmr5720.mel.theme.MelTheme
 
 class MainActivity : ComponentActivity() {
     private var requestedMode by mutableStateOf<String?>(null)
+    private var pendingCameraStart = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +47,18 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleLaunchIntent(intent)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) startPendingCamera()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        startPendingCamera()
+    }
+
+    private fun startPendingCamera() {
+        if (!pendingCameraStart) return
+        pendingCameraStart = false
+        if (!CameraService.isRunning.value) CameraService.start(this)
     }
 
     private fun handleLaunchIntent(intent: Intent?) {
@@ -56,7 +70,7 @@ class MainActivity : ComponentActivity() {
                 == PackageManager.PERMISSION_GRANTED
             ) {
                 requestedMode = mode
-                if (!CameraService.isRunning.value) CameraService.start(this)
+                pendingCameraStart = true
             } else {
                 requestedMode = null
             }
