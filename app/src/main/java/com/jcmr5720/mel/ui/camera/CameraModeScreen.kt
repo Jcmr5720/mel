@@ -26,6 +26,8 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -65,6 +67,7 @@ fun CameraModeScreen(
 ) {
   val context = LocalContext.current
   var showInstructions by remember { mutableStateOf(false) }
+  var confirmRevoke by remember { mutableStateOf(false) }
 
   // Observables from service
   val isRunning by CameraService.isRunning.collectAsState()
@@ -150,13 +153,13 @@ fun CameraModeScreen(
         }
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-          text = if (isRunning) "SERVER ACTIVE" else "SERVER INACTIVE",
+          text = if (isRunning) "Cámara encendida" else "Cámara apagada",
           color = TextPrimary,
           fontSize = 18.sp,
           fontWeight = FontWeight.Bold
         )
         Text(
-          text = sysMessage ?: "No status reports",
+          text = if (clientConnected) "Control remoto conectado" else if (isRunning) "Esperando conexión desde otro celular" else "Activa la cámara cuando quieras usarla",
           color = TextSecondary,
           fontSize = 13.sp,
           textAlign = TextAlign.Center,
@@ -181,18 +184,18 @@ fun CameraModeScreen(
           Spacer(modifier = Modifier.height(12.dp))
         }
         InfoRow(
-          label = "Local IP Address",
+          label = "Dirección IP",
           value = if (isRunning) getIPAddress(true) else "N/A"
         )
         Spacer(modifier = Modifier.height(12.dp))
         InfoRow(
-          label = "Active Port",
+          label = "Puerto",
           value = if (isRunning && port > 0) port.toString() else "N/A"
         )
         Spacer(modifier = Modifier.height(12.dp))
         InfoRow(
-          label = "Client Status",
-          value = if (clientConnected) "Connected" else "Waiting for Client",
+          label = "Control remoto",
+          value = if (clientConnected) "Conectado" else "Esperando",
           valueColor = if (clientConnected) Color(0xFF00C853) else TextSecondary,
           showPulse = !clientConnected && isRunning,
           pulseAlpha = alphaPulse
@@ -200,14 +203,14 @@ fun CameraModeScreen(
         if (clientConnected && clientIp != null) {
           Spacer(modifier = Modifier.height(12.dp))
           InfoRow(
-            label = "Client IP",
+            label = "IP del controlador",
             value = clientIp!!
           )
         }
         Spacer(modifier = Modifier.height(12.dp))
         InfoRow(
-          label = "Recording Status",
-          value = if (isRecording) "RECORDING NOW" else "Idle",
+          label = "Grabación",
+          value = if (isRecording) "Grabando" else "Sin grabar",
           valueColor = if (isRecording) Color.Red else TextSecondary,
           showPulse = isRecording,
           pulseAlpha = alphaPulse
@@ -224,7 +227,7 @@ fun CameraModeScreen(
           CameraService.stop(context)
         } else {
           CameraService.start(context)
-          showInstructions = true
+          showInstructions = false
         }
       },
       colors = ButtonDefaults.buttonColors(
@@ -247,11 +250,20 @@ fun CameraModeScreen(
       )
       Spacer(modifier = Modifier.width(10.dp))
       Text(
-        text = if (isRunning) "Shutdown Lens Server" else "Launch Lens Server",
+        text = if (isRunning) "Desconectar cámara" else "Activar cámara",
         color = if (isRunning) Color.White else Color(0xFF0F0F15),
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp
       )
+    }
+
+    if (isRunning) {
+      TextButton(
+        onClick = { confirmRevoke = true },
+        modifier = Modifier.align(Alignment.CenterHorizontally)
+      ) {
+        Text("Olvidar controladores vinculados", color = TextSecondary, fontSize = 12.sp)
+      }
     }
 
     Spacer(modifier = Modifier.weight(1f))
@@ -265,9 +277,26 @@ fun CameraModeScreen(
       verticalAlignment = Alignment.CenterVertically
     ) {
       Text(
-        text = "Broadcasting as \"${com.jcmr5720.mel.net.NsdHelper.SERVICE_NAME} (${android.os.Build.MODEL})\" via mDNS",
+        text = "Abre Mel en otro celular y selecciona «Controlar cámara»",
         color = TextSecondary,
         fontSize = 11.sp
+      )
+    }
+
+    if (confirmRevoke) {
+      AlertDialog(
+        onDismissRequest = { confirmRevoke = false },
+        title = { Text("Desvincular dispositivos") },
+        text = { Text("Todos los controladores deberán introducir un PIN nuevo. La conexión actual se cerrará.") },
+        confirmButton = {
+          TextButton(onClick = {
+            CameraService.forgetAllControllers(context)
+            confirmRevoke = false
+          }) { Text("Desvincular", color = NeonCyan) }
+        },
+        dismissButton = {
+          TextButton(onClick = { confirmRevoke = false }) { Text("Cancelar") }
+        }
       )
     }
 
