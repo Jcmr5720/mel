@@ -85,6 +85,13 @@ fun MainScreen(
     }
   }
 
+  val notificationsLauncher = rememberLauncherForActivityResult(
+    contract = ActivityResultContracts.RequestPermission()
+  ) {
+    // La cámara remota se utiliza incluso cuando se rechazan las notificaciones.
+    onItemClick(ControllerMode)
+  }
+
   Box(
     modifier = modifier
       .fillMaxSize()
@@ -98,6 +105,10 @@ fun MainScreen(
           }
           if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
           else onItemClick(destination)
+        } else if (destination == ControllerMode &&
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+          notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
           onItemClick(destination)
         }
