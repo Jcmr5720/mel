@@ -369,7 +369,7 @@ fun ControllerModeScreen(
           Spacer(modifier = Modifier.height(4.dp))
           Text(
             text = if (connectionState is ControllerConnection.ConnectionState.Error) {
-              "Couldn't connect to ${selectedServer?.name ?: "that device"}: ${(connectionState as ControllerConnection.ConnectionState.Error).message}"
+              "No se pudo conectar: ${(connectionState as ControllerConnection.ConnectionState.Error).message}"
             } else {
               discoveryMessage
             },
@@ -378,7 +378,7 @@ fun ControllerModeScreen(
             lineHeight = 16.sp
           )
           Spacer(modifier = Modifier.height(16.dp))
-          if (discoveredServers.isEmpty() ||
+          if (manualMode || discoveredServers.isEmpty() ||
               discoveredServers.any { PairingStore.tokenFor(context, it.name) == null }) {
             OutlinedTextField(
               value = pairingPin,
@@ -445,6 +445,60 @@ fun ControllerModeScreen(
                 }
               }
             }
+          }
+          Spacer(Modifier.height(16.dp))
+          Text(
+            text = if (manualMode) "Ocultar conexión manual" else "¿No aparece? Conectar por IP",
+            color = NeonCyan, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+            modifier = Modifier.clickable { manualMode = !manualMode }
+          )
+          if (manualMode) {
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+              OutlinedTextField(
+                value = manualIp,
+                onValueChange = { manualIp = it.filter { c -> c.isDigit() || c == '.' }.take(15) },
+                label = { Text("IP de la cámara") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f)
+              )
+              OutlinedTextField(
+                value = manualPort,
+                onValueChange = { manualPort = it.filter(Char::isDigit).take(5) },
+                label = { Text("Puerto") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.width(110.dp)
+              )
+            }
+            val validIp = manualIp.split(".").let { parts ->
+              parts.size == 4 && parts.all { part ->
+                part.toIntOrNull()?.let { it in 0..255 } == true
+              }
+            }
+            val portNumber = manualPort.toIntOrNull()
+            val manualName = "Mel manual ($manualIp)"
+            val canConnect = validIp && portNumber != null && portNumber in 1..65535 &&
+                (pairingPin.length == 6 || PairingStore.tokenFor(context, manualName) != null)
+            Spacer(Modifier.height(10.dp))
+            Text(
+              text = "Conectar con esta dirección",
+              color = if (canConnect) NeonCyan else TextSecondary,
+              fontWeight = FontWeight.Bold, fontSize = 14.sp,
+              modifier = Modifier
+                .clickable(enabled = canConnect) {
+                  val target = DiscoveredServer(manualName, manualIp, portNumber!!)
+                  autoRetryCount = 4
+                  selectedServer = target
+                  controllerConnection.connect(target.name, target.ip, target.port, pairingPin)
+                }
+                .padding(vertical = 8.dp)
+            )
+            Text(
+              "La IP y el puerto aparecen en la pantalla del teléfono cámara.",
+              color = TextSecondary, fontSize = 11.sp
+            )
           }
         }
       }
