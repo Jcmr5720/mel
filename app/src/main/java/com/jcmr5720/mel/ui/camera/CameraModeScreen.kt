@@ -106,13 +106,13 @@ fun CameraModeScreen(
       IconButton(onClick = onBackClick) {
         Icon(
           imageVector = Icons.Default.ArrowBack,
-          contentDescription = "Back",
+          contentDescription = "Volver",
           tint = TextPrimary
         )
       }
       Spacer(modifier = Modifier.width(16.dp))
       Text(
-        text = "Lens Server Mode",
+        text = "Usar como cámara",
         color = TextPrimary,
         fontSize = 20.sp,
         fontWeight = FontWeight.Bold
@@ -146,7 +146,7 @@ fun CameraModeScreen(
         ) {
           Icon(
             imageVector = Icons.Default.PowerSettingsNew,
-            contentDescription = "Server State",
+            contentDescription = "Estado de cámara",
             tint = if (isRunning) NeonCyan else Color.Red,
             modifier = Modifier.size(32.dp)
           )
@@ -245,7 +245,7 @@ fun CameraModeScreen(
     ) {
       Icon(
         imageVector = if (isRunning) Icons.Default.LinkOff else Icons.Default.Link,
-        contentDescription = "Control Link",
+        contentDescription = "Conexión de cámara",
         tint = if (isRunning) Color.White else Color(0xFF0F0F15)
       )
       Spacer(modifier = Modifier.width(10.dp))
@@ -302,12 +302,12 @@ fun CameraModeScreen(
 
     if (showInstructions) {
       InstructionsDialog(
-        title = "Server Configuration Guide",
+        title = "Conexión de Mel",
         instructions = listOf(
-          "Ensure both devices are on the same Wi-Fi network (or host Hotspot from one).",
-          "Note the Local IP Address shown on this screen.",
+          "Conecta los dos teléfonos a la misma red Wi-Fi.",
+          "La dirección IP y el puerto aparecen en esta pantalla.",
           "Abre Mel en el otro teléfono, entra a Control e introduce el PIN mostrado aquí.",
-          "Keep this screen open to allow continuous background streaming."
+          "Puedes administrar la cámara desde la notificación de Mel."
         ),
         prefKey = "never_show_server_instructions",
         onDismiss = { showInstructions = false }
