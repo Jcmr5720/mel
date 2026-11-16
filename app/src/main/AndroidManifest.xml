@@ -35,6 +35,17 @@
             android:name=".notification.MelActionReceiver"
             android:exported="false" />
 
+        <service
+            android:name=".notification.MelCameraTile"
+            android:exported="true"
+            android:label="Mel Cámara"
+            android:icon="@android:drawable/ic_menu_camera"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
         <!-- Camera Foreground Service -->
         <service
             android:name=".service.CameraService"
