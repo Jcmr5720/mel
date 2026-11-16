@@ -10,32 +10,33 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -53,239 +53,184 @@ import androidx.navigation3.runtime.NavKey
 import com.jcmr5720.mel.CameraMode
 import com.jcmr5720.mel.ControllerMode
 
-// Sleek Color Palette
-val DarkBg = Color(0xFF0F0F15)
-val GlassBg = Color(0x15FFFFFF)
-val GlassBorder = Color(0x25FFFFFF)
-val NeonCyan = Color(0xFF00E5FF)
-val NeonPurple = Color(0xFFD500F9)
-val TextPrimary = Color(0xFFF5F5FA)
-val TextSecondary = Color(0xFF9E9EAE)
+// Colores compartidos por las pantallas de Mel.
+val DarkBg = Color(0xFF10131A)
+val GlassBg = Color(0xFF1B212D)
+val GlassBorder = Color(0xFF34404D)
+val NeonCyan = Color(0xFF5DE1D3)
+val NeonPurple = Color(0xFFBD9AF7)
+val TextPrimary = Color(0xFFF7F9FC)
+val TextSecondary = Color(0xFFADB7C4)
 
 @Composable
 fun MainScreen(
-  onItemClick: (NavKey) -> Unit,
-  modifier: Modifier = Modifier,
+    onItemClick: (NavKey) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-  val context = LocalContext.current
-  val cameraPermissions = remember {
-    val list = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-      list.add(Manifest.permission.POST_NOTIFICATIONS)
+    val context = LocalContext.current
+    val cameraPermissions = remember {
+        buildList {
+            add(Manifest.permission.CAMERA)
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
     }
-    list.toTypedArray()
-  }
-
-  // Controller mode never needs camera or microphone access.
-  val permissionLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestMultiplePermissions()
-  ) {
-    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-      onItemClick(CameraMode)
-    }
-  }
-
-  val notificationsLauncher = rememberLauncherForActivityResult(
-    contract = ActivityResultContracts.RequestPermission()
-  ) {
-    // La cámara remota se utiliza incluso cuando se rechazan las notificaciones.
-    onItemClick(ControllerMode)
-  }
-
-  Box(
-    modifier = modifier
-      .fillMaxSize()
-      .background(DarkBg)
-  ) {
-    DashboardScreen(
-      onItemClick = { destination ->
-        if (destination == CameraMode) {
-          val missing = cameraPermissions.filter {
-            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-          }
-          if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
-          else onItemClick(destination)
-        } else if (destination == ControllerMode &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-          notificationsLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-          onItemClick(destination)
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        // Solo la cámara es obligatoria para las fotografías.
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED) {
+            onItemClick(CameraMode)
         }
-      }
-    )
-  }
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        // El modo controlador funciona aunque el usuario rechace las notificaciones.
+        onItemClick(ControllerMode)
+    }
+    Box(modifier.fillMaxSize().background(DarkBg)) {
+        DashboardScreen(onItemClick = { destination ->
+            when {
+                destination == CameraMode -> {
+                    val missing = cameraPermissions.filter {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isEmpty()) onItemClick(CameraMode)
+                    else cameraPermissionLauncher.launch(missing.toTypedArray())
+                }
+                destination == ControllerMode &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED ->
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                else -> onItemClick(destination)
+            }
+        })
+    }
 }
 
 @Composable
 fun PermissionRequiredScreen(
-  onRequestPermissions: () -> Unit,
-  modifier: Modifier = Modifier
+    onRequestPermissions: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .padding(32.dp),
-    verticalArrangement = Arrangement.Center,
-    horizontalAlignment = Alignment.CenterHorizontally
-  ) {
-    Icon(
-      imageVector = Icons.Default.CameraAlt,
-      contentDescription = "Camera Required",
-      tint = NeonCyan,
-      modifier = Modifier.size(72.dp)
-    )
-    Spacer(modifier = Modifier.height(24.dp))
-    Text(
-      text = "Permissions Required",
-      color = TextPrimary,
-      fontSize = 24.sp,
-      fontWeight = FontWeight.Bold,
-      fontFamily = FontFamily.SansSerif
-    )
-    Spacer(modifier = Modifier.height(12.dp))
-    Text(
-      text = "This app requires access to the camera and audio recording to capture and stream media offline.",
-      color = TextSecondary,
-      fontSize = 14.sp,
-      textAlign = TextAlign.Center,
-      lineHeight = 20.sp
-    )
-    Spacer(modifier = Modifier.height(32.dp))
-    Button(
-      onClick = onRequestPermissions,
-      colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
-      shape = RoundedCornerShape(12.dp),
-      modifier = Modifier.fillMaxWidth().height(50.dp)
+    Column(
+        modifier.fillMaxSize().padding(28.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-      Text(
-        text = "Grant Permissions",
-        color = Color(0xFF0F0F15),
-        fontWeight = FontWeight.Bold,
-        fontSize = 16.sp
-      )
+        Icon(Icons.Default.CameraAlt, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(54.dp))
+        Spacer(Modifier.height(18.dp))
+        Text("Permiso de cámara", color = TextPrimary, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(10.dp))
+        Text("Mel necesita acceder a la cámara para tomar fotos y transmitir la imagen.",
+            color = TextSecondary, textAlign = TextAlign.Center, fontSize = 14.sp)
+        Spacer(Modifier.height(24.dp))
+        Button(
+            onClick = onRequestPermissions,
+            colors = ButtonDefaults.buttonColors(containerColor = NeonCyan),
+            shape = RoundedCornerShape(14.dp)
+        ) { Text("Permitir acceso", color = DarkBg) }
     }
-  }
 }
 
 @Composable
 fun DashboardScreen(
-  onItemClick: (NavKey) -> Unit,
-  modifier: Modifier = Modifier
+    onItemClick: (NavKey) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-  Column(
-    modifier = modifier
-      .fillMaxSize()
-      .padding(24.dp),
-    verticalArrangement = Arrangement.SpaceBetween
-  ) {
-    // Header
-    Column(modifier = Modifier.padding(top = 40.dp)) {
-      Text(
-        text = "Mel",
-        color = TextPrimary,
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Black,
-        letterSpacing = (-0.5).sp
-      )
-      Text(
-        text = "Tu cámara, desde otro celular",
-        color = NeonCyan,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        letterSpacing = 0.5.sp
-      )
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        // Mantener las dos opciones agrupadas y exactamente en el centro.
+        // En pantallas pequeñas el contenido es desplazable, sin recortarlo.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = maxHeight)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 26.dp, vertical = 32.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center
+        ) {
+            Column(
+                modifier = Modifier.widthIn(max = 440.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Box(
+                    Modifier.size(70.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.linearGradient(listOf(NeonCyan.copy(alpha = 0.22f), NeonPurple.copy(alpha = 0.14f))))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(24.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.CameraAlt, contentDescription = null,
+                        tint = NeonCyan, modifier = Modifier.size(33.dp))
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("Mel", color = TextPrimary, fontSize = 39.sp, fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = (-1).sp)
+                Spacer(Modifier.height(5.dp))
+                Text("Tu cámara. Tu control.", color = TextSecondary, fontSize = 15.sp)
+                Spacer(Modifier.height(39.dp))
+                RoleCard(
+                    title = "Usar como cámara",
+                    description = "Este celular captura las fotos y videos.",
+                    icon = Icons.Default.CameraAlt,
+                    accentColor = NeonCyan,
+                    onClick = { onItemClick(CameraMode) }
+                )
+                Spacer(Modifier.height(14.dp))
+                RoleCard(
+                    title = "Controlar cámara",
+                    description = "Conéctate, encuadra y dispara a distancia.",
+                    icon = Icons.Default.VideogameAsset,
+                    accentColor = NeonPurple,
+                    onClick = { onItemClick(ControllerMode) }
+                )
+            }
+        }
     }
-
-    // Role Selection
-    Column(
-      verticalArrangement = Arrangement.spacedBy(20.dp),
-      modifier = Modifier.fillMaxWidth()
-    ) {
-      Text(
-        text = "¿QUÉ QUIERES HACER?",
-        color = TextSecondary,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 1.5.sp
-      )
-
-      RoleCard(
-        title = "Usar como cámara",
-        description = "Coloca este celular en el trípode y contrólalo a distancia.",
-        icon = Icons.Default.CameraAlt,
-        accentColor = NeonCyan,
-        onClick = { onItemClick(CameraMode) }
-      )
-
-      RoleCard(
-        title = "Controlar cámara",
-        description = "Mira la imagen, haz zoom y toma fotos desde aquí.",
-        icon = Icons.Default.VideogameAsset,
-        accentColor = NeonPurple,
-        onClick = { onItemClick(ControllerMode) }
-      )
-    }
-
-
-  }
 }
 
 @Composable
 fun RoleCard(
-  title: String,
-  description: String,
-  icon: ImageVector,
-  accentColor: Color,
-  onClick: () -> Unit
+    title: String,
+    description: String,
+    icon: ImageVector,
+    accentColor: Color,
+    onClick: () -> Unit
 ) {
-  Card(
-    modifier = Modifier
-      .fillMaxWidth()
-      .height(130.dp)
-      .clip(RoundedCornerShape(20.dp))
-      .border(1.dp, GlassBorder, RoundedCornerShape(20.dp))
-      .clickable(onClick = onClick),
-    colors = CardDefaults.cardColors(containerColor = GlassBg)
-  ) {
-    Row(
-      modifier = Modifier
-        .fillMaxSize()
-        .padding(20.dp),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.SpaceBetween
+    Card(
+        modifier = Modifier.fillMaxWidth().height(112.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .border(1.dp, GlassBorder, RoundedCornerShape(22.dp))
+            .clickable(onClick = onClick),
+        colors = CardDefaults.cardColors(containerColor = GlassBg)
     ) {
-      Column(modifier = Modifier.weight(1f)) {
-        Text(
-          text = title,
-          color = TextPrimary,
-          fontSize = 20.sp,
-          fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-          text = description,
-          color = TextSecondary,
-          fontSize = 12.sp,
-          lineHeight = 16.sp
-        )
-      }
-      Spacer(modifier = Modifier.width(16.dp))
-      Box(
-        modifier = Modifier
-          .size(52.dp)
-          .clip(RoundedCornerShape(16.dp))
-          .background(Brush.radialGradient(listOf(accentColor.copy(alpha = 0.3f), Color.Transparent)))
-          .border(1.5.dp, accentColor, RoundedCornerShape(16.dp)),
-        contentAlignment = Alignment.Center
-      ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = title,
-          tint = accentColor,
-          modifier = Modifier.size(24.dp)
-        )
-      }
+        Row(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 17.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(16.dp))
+                    .background(accentColor.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(26.dp))
+            }
+            Spacer(Modifier.width(15.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+                Text(title, color = TextPrimary, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1)
+                Spacer(Modifier.height(5.dp))
+                Text(description, color = TextSecondary, fontSize = 12.sp, lineHeight = 17.sp,
+                    maxLines = 2)
+            }
+            Spacer(Modifier.width(4.dp))
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = TextSecondary)
+        }
     }
-  }
 }
