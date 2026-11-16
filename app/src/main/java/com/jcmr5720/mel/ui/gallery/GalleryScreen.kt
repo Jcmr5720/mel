@@ -48,7 +48,7 @@ fun GalleryScreen(
 
     var downloadingFileName by remember { mutableStateOf<String?>(null) }
     val downloadedFiles = remember { mutableStateListOf<String>() }
-    var showInstructions by remember { mutableStateOf(true) }
+    var showInstructions by remember { mutableStateOf(false) }
 
     // Tab state: 0 = All, 1 = Photos, 2 = Videos
     var selectedTab by remember { mutableStateOf(0) }
@@ -70,9 +70,9 @@ fun GalleryScreen(
     LaunchedEffect(isDownloading) {
         if (!isDownloading && downloadingFileName != null) {
             if (downloadError != null) {
-                android.widget.Toast.makeText(context, "Download failed: $downloadError", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(context, "No se pudo descargar: $downloadError", android.widget.Toast.LENGTH_LONG).show()
             } else {
-                android.widget.Toast.makeText(context, "Downloaded $downloadingFileName to Downloads!", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(context, "Descargado: $downloadingFileName", android.widget.Toast.LENGTH_SHORT).show()
                 downloadedFiles.add(downloadingFileName!!)
             }
             downloadingFileName = null
@@ -106,20 +106,20 @@ fun GalleryScreen(
                 IconButton(onClick = handleBack) {
                     Icon(
                         imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = "Volver",
                         tint = TextPrimary
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column {
                     Text(
-                        text = "Lens Gallery",
+                        text = "Galería",
                         color = TextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Camera Server DCIM",
+                        text = "Fotos y videos de la cámara",
                         color = TextSecondary,
                         fontSize = 12.sp
                     )
@@ -132,7 +132,7 @@ fun GalleryScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh",
+                    contentDescription = "Actualizar",
                     tint = if (isDownloading) TextSecondary else NeonCyan
                 )
             }
@@ -154,7 +154,7 @@ fun GalleryScreen(
             },
             modifier = Modifier.padding(vertical = 12.dp)
         ) {
-            val tabs = listOf("All Media", "Photos", "Videos")
+            val tabs = listOf("Todo", "Fotos", "Videos")
             tabs.forEachIndexed { index, title ->
                 Tab(
                     selected = selectedTab == index,
@@ -194,7 +194,7 @@ fun GalleryScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "No offline media found",
+                        text = "Aún no hay fotos ni videos",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -298,7 +298,7 @@ fun GalleryScreen(
 
     if (showInstructions) {
         InstructionsDialog(
-            title = "Wireless Gallery Guide",
+            title = "Galería de Mel",
             instructions = listOf(
                 "Viewfinder streaming is paused to optimize file download transfer rates.",
                 "Browse through all photos and videos captured on the remote camera server.",
