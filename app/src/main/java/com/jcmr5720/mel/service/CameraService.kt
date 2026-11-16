@@ -407,7 +407,8 @@ class CameraService : Service(), LifecycleOwner {
     private fun focusAt(x: Float, y: Float) {
         val cam = camera ?: return
         try {
-            val point = SurfaceOrientedMeteringPointFactory(1f, 1f).createPoint(x, y)
+            val analysis = imageAnalysis ?: return
+            val point = SurfaceOrientedMeteringPointFactory(1f, 1f, analysis).createPoint(x, y)
             val action = FocusMeteringAction.Builder(
                 point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
             ).setAutoCancelDuration(5, TimeUnit.SECONDS).build()
