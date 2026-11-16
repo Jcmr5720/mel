@@ -91,6 +91,7 @@ class CameraService : Service(), LifecycleOwner {
     private var telemetryJob: kotlinx.coroutines.Job? = null
     private var isFlashEnabled = false
     private var pendingPhoto: Job? = null
+    @Volatile private var gallerySnapshot: Map<String, GalleryFile> = emptyMap()
 
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private val writeLock = Any()
@@ -365,9 +366,18 @@ class CameraService : Service(), LifecycleOwner {
                 }
             }
             command == "GET_GALLERY" -> {
-                val files = getGalleryFiles()
-                val listStr = files.map { "${it.name}|${it.size}|${it.mime}" }.joinToString(",")
-                sendFeedbackToClient("GALLERY_LIST:$listStr")
+                serviceScope.launch(Dispatchers.IO) {
+                    val files = getGalleryFiles()
+                    gallerySnapshot = files.associateBy { it.name }
+                    val listStr = files.map { "${it.name}|${it.size}|${it.mime}" }.joinToString(",")
+                    sendFeedbackToClient("GALLERY_LIST:$listStr")
+                }
+            }
+            command.startsWith("GET_THUMB:") -> {
+                val name = command.removePrefix("GET_THUMB:")
+                if (name.length in 1..120 && !name.contains('/') && !name.contains('\\')) {
+                    sendThumbnail(name)
+                }
             }
             command.startsWith("DOWNLOAD_FILE:") -> {
                 val fileName = command.removePrefix("DOWNLOAD_FILE:")
@@ -936,6 +946,29 @@ class CameraService : Service(), LifecycleOwner {
         }
 
         return files
+    }
+
+    private fun sendThumbnail(fileName: String) {
+        serviceScope.launch(Dispatchers.IO) {
+            try {
+                val target = gallerySnapshot[fileName] ?: return@launch
+                val uri = android.net.Uri.parse(target.uriString)
+                val bitmap = contentResolver.loadThumbnail(uri, android.util.Size(160, 160), null)
+                val out = java.io.ByteArrayOutputStream(12 * 1024)
+                try {
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 48, out)
+                } finally {
+                    bitmap.recycle()
+                }
+                val bytes = out.toByteArray()
+                if (bytes.size in 1..60_000 && activeClientAuthorized) {
+                    val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+                    sendFeedbackToClient("THUMB:$fileName|$b64")
+                }
+            } catch (e: Exception) {
+                Log.d(TAG, "Miniatura no disponible: $fileName", e)
+            }
+        }
     }
 
     private fun downloadFile(fileName: String) {
