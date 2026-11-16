@@ -5,6 +5,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -18,6 +19,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -42,12 +45,14 @@ fun GalleryScreen(
 ) {
     val context = LocalContext.current
     val files by controllerConnection.galleryFiles.collectAsState()
+    val thumbnails by controllerConnection.galleryThumbnails.collectAsState()
     val isDownloading by controllerConnection.isDownloading.collectAsState()
     val downloadProgress by controllerConnection.downloadProgress.collectAsState()
     val downloadError by controllerConnection.downloadError.collectAsState()
 
     var downloadingFileName by remember { mutableStateOf<String?>(null) }
     val downloadedFiles = remember { mutableStateListOf<String>() }
+    val requestedThumbnails = remember { mutableStateListOf<String>() }
     var showInstructions by remember { mutableStateOf(false) }
 
     // Tab state: 0 = All, 1 = Photos, 2 = Videos
@@ -127,7 +132,7 @@ fun GalleryScreen(
             }
 
             IconButton(
-                onClick = { controllerConnection.sendCommand("GET_GALLERY") },
+                onClick = { requestedThumbnails.clear(); controllerConnection.sendCommand("GET_GALLERY") },
                 enabled = !isDownloading
             ) {
                 Icon(
@@ -215,6 +220,13 @@ fun GalleryScreen(
                     val isCurrentDownloading = downloadingFileName == file.name && isDownloading
                     val isCurrentDownloaded = downloadedFiles.contains(file.name)
                     val isVideo = file.mime.startsWith("video/")
+                    val thumbnail = thumbnails[file.name]
+                    LaunchedEffect(file.name, thumbnail == null) {
+                        if (thumbnail == null && !requestedThumbnails.contains(file.name)) {
+                            requestedThumbnails.add(file.name)
+                            controllerConnection.requestThumbnail(file.name)
+                        }
+                    }
 
                     Box(
                         modifier = Modifier
@@ -228,14 +240,21 @@ fun GalleryScreen(
                                 controllerConnection.sendCommand("DOWNLOAD_FILE:${file.name}")
                             }
                     ) {
-                        Icon(
-                            imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
-                            contentDescription = "Media Type",
-                            tint = if (isVideo) NeonPurple else NeonCyan,
-                            modifier = Modifier
-                                .align(Alignment.Center)
-                                .size(36.dp)
-                        )
+                        if (thumbnail != null) {
+                            Image(
+                                bitmap = thumbnail.asImageBitmap(),
+                                contentDescription = file.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
+                                contentDescription = "Miniatura pendiente",
+                                tint = if (isVideo) NeonPurple else NeonCyan,
+                                modifier = Modifier.align(Alignment.Center).size(36.dp)
+                            )
+                        }
 
                         // Metadata caption
                         Row(
