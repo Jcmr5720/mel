@@ -41,6 +41,21 @@ object PairingStore {
     fun preferredDevice(context: Context): String? =
         preferences(context).getString(PREFERRED_DEVICE, null)
 
+    /** Dirección previa para reintentar si el descubrimiento mDNS es lento. */
+    fun rememberEndpoint(context: Context, serviceName: String, ip: String, port: Int) {
+        if (port !in 1..65535 || ip.isBlank()) return
+        val key = hashedKey("endpoint_", serviceName)
+        preferences(context).edit().putString(key, "$ip:$port").apply()
+    }
+
+    fun endpointFor(context: Context, serviceName: String): Pair<String, Int>? {
+        val value = preferences(context).getString(hashedKey("endpoint_", serviceName), null)
+            ?: return null
+        val ip = value.substringBeforeLast(':')
+        val port = value.substringAfterLast(':').toIntOrNull() ?: return null
+        return if (ip.isNotBlank() && port in 1..65535) ip to port else null
+    }
+
     fun remember(context: Context, serviceName: String, token: String) {
         if (!AccessProtocol.validToken(token)) return
         preferences(context).edit()
@@ -52,6 +67,7 @@ object PairingStore {
     fun forget(context: Context, serviceName: String) {
         val prefs = preferences(context)
         val editor = prefs.edit().remove(hashedKey(DEVICE_PREFIX, serviceName))
+            .remove(hashedKey("endpoint_", serviceName))
         if (prefs.getString(PREFERRED_DEVICE, null) == serviceName) editor.remove(PREFERRED_DEVICE)
         editor.apply()
     }
