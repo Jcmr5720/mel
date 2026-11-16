@@ -178,7 +178,7 @@ fun DashboardScreen(
         letterSpacing = (-0.5).sp
       )
       Text(
-        text = "Local Wi-Fi Peer-to-Peer Streaming",
+        text = "Tu cámara, desde otro celular",
         color = NeonCyan,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
@@ -192,7 +192,7 @@ fun DashboardScreen(
       modifier = Modifier.fillMaxWidth()
     ) {
       Text(
-        text = "SELECT DEVICE MODE",
+        text = "¿QUÉ QUIERES HACER?",
         color = TextSecondary,
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
@@ -200,51 +200,23 @@ fun DashboardScreen(
       )
 
       RoleCard(
-        title = "Camera Server",
-        description = "Mount remotely. Ephemeral streaming server and high-resolution local recorder.",
+        title = "Usar como cámara",
+        description = "Coloca este celular en el trípode y contrólalo a distancia.",
         icon = Icons.Default.CameraAlt,
         accentColor = NeonCyan,
         onClick = { onItemClick(CameraMode) }
       )
 
       RoleCard(
-        title = "Controller / Client",
-        description = "Hold in hand. view live stream viewfinder, trigger capture and toggle record offline.",
+        title = "Controlar cámara",
+        description = "Mira la imagen, haz zoom y toma fotos desde aquí.",
         icon = Icons.Default.VideogameAsset,
         accentColor = NeonPurple,
         onClick = { onItemClick(ControllerMode) }
       )
     }
 
-    // Footer info
-    Box(
-      modifier = Modifier
-        .fillMaxWidth()
-        .clip(RoundedCornerShape(16.dp))
-        .background(GlassBg)
-        .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-        .padding(16.dp)
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-        modifier = Modifier.fillMaxWidth()
-      ) {
-        Box(
-          modifier = Modifier
-            .size(8.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xFF00C853))
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = "100% Offline Network - No Cloud Server Required",
-          color = TextSecondary,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Normal
-        )
-      }
-    }
+
   }
 }
 
