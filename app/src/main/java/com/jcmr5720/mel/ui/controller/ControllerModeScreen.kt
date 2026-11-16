@@ -224,10 +224,10 @@ fun ControllerModeScreen(
   LaunchedEffect(cameraStatus) {
     val text = when {
       isRecording -> null // already shown via the REC badge, no need for a duplicate chip
-      cameraStatus.startsWith("RECORD_FINISHED") -> "Recording Saved"
-      cameraStatus.startsWith("PHOTO_SUCCESS") -> "Photo Saved!"
-      cameraStatus.startsWith("PHOTO_ERROR") -> "Photo Capture Failed"
-      cameraStatus.startsWith("RECORD_ERROR") -> "Recording Failed"
+      cameraStatus.startsWith("RECORD_FINISHED") -> "Video guardado"
+      cameraStatus.startsWith("PHOTO_SUCCESS") -> "Foto guardada"
+      cameraStatus.startsWith("PHOTO_ERROR") -> "Error al tomar la foto"
+      cameraStatus.startsWith("RECORD_ERROR") -> "Error al grabar"
       else -> null
     }
     transientStatus = text
@@ -293,7 +293,7 @@ fun ControllerModeScreen(
         val fitsByWidth = maxWidth / bitmapAspect <= maxHeight
         Image(
           bitmap = bitmap.asImageBitmap(),
-          contentDescription = "Viewfinder Stream",
+          contentDescription = "Vista previa en directo",
           contentScale = ContentScale.Fit,
           modifier = if (fitsByWidth) {
             Modifier.fillMaxWidth().aspectRatio(bitmapAspect)
@@ -321,7 +321,7 @@ fun ControllerModeScreen(
           )
           Spacer(modifier = Modifier.height(16.dp))
           Text(
-            text = "Connecting to ${selectedServer?.name ?: "device"}...",
+            text = "Conectando con ${selectedServer?.name ?: "la cámara"}...",
             color = TextPrimary,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
@@ -400,7 +400,7 @@ fun ControllerModeScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.Wifi,
-                contentDescription = "Scanning",
+                contentDescription = "Buscando cámaras",
                 tint = NeonPurple,
                 modifier = Modifier.size(40.dp).alpha(alphaPulse)
               )
@@ -544,7 +544,7 @@ fun ControllerModeScreen(
         }) {
           Icon(
             imageVector = Icons.Default.ArrowBack,
-            contentDescription = "Back",
+            contentDescription = "Volver",
             tint = TextPrimary
           )
         }
@@ -630,14 +630,14 @@ fun ControllerModeScreen(
           ) {
             OverlayIconButton(
               icon = Icons.Default.CropRotate,
-              contentDescription = "Rotate Viewfinder",
+              contentDescription = "Girar imagen",
               tint = NeonCyan,
               onClick = { controllerConnection.setRotation((cameraRotation + 90) % 360) }
             )
             Spacer(modifier = Modifier.width(8.dp))
             OverlayIconButton(
               icon = if (isTorchOn) Icons.Default.FlashOn else Icons.Default.FlashOff,
-              contentDescription = "Toggle Flash",
+              contentDescription = "Activar o desactivar flash",
               tint = if (isTorchOn) NeonCyan else TextSecondary,
               onClick = { controllerConnection.sendCommand("TOGGLE_TORCH") }
             )
@@ -731,7 +731,7 @@ fun ControllerModeScreen(
             ) {
               Icon(
                 imageVector = Icons.Default.PhotoLibrary,
-                contentDescription = "Gallery",
+                contentDescription = "Galería",
                 tint = if (isConnected) TextPrimary else TextSecondary,
                 modifier = Modifier.size(22.dp)
               )
@@ -782,7 +782,7 @@ fun ControllerModeScreen(
               ) {
                 Icon(
                   imageVector = Icons.Default.SwitchCamera,
-                  contentDescription = "Switch Lens",
+                  contentDescription = "Cambiar cámara",
                   tint = if (canSwitchLens) TextPrimary else TextSecondary,
                   modifier = Modifier.size(22.dp)
                 )
@@ -815,7 +815,7 @@ fun ControllerModeScreen(
 
   if (showInstructions) {
     InstructionsDialog(
-      title = "Controller Operator Guide",
+      title = "Guía de control remoto",
       instructions = listOf(
         "Tap the shutter button to capture a photo, or switch to Video mode to start/stop recording.",
         "Toggle the lens switcher to cycle between available cameras on the server.",
