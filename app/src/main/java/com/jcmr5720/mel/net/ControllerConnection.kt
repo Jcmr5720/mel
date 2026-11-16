@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.Log
+import android.util.Base64
+import com.jcmr5720.mel.camera.CameraControls
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -78,6 +80,16 @@ class ControllerConnection(private val context: Context) {
 
     private val _galleryFiles = MutableStateFlow<List<GalleryFile>>(emptyList())
     val galleryFiles = _galleryFiles.asStateFlow()
+    private val _galleryThumbnails = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
+    val galleryThumbnails = _galleryThumbnails.asStateFlow()
+    private val _exposureRange = MutableStateFlow(0 to 0)
+    val exposureRange = _exposureRange.asStateFlow()
+    private val _exposureValue = MutableStateFlow(0)
+    val exposureValue = _exposureValue.asStateFlow()
+    private val _timerRemaining = MutableStateFlow(0)
+    val timerRemaining = _timerRemaining.asStateFlow()
+    private val _focusFeedback = MutableStateFlow<String?>(null)
+    val focusFeedback = _focusFeedback.asStateFlow()
 
     private val _downloadProgress = MutableStateFlow<Float>(0f)
     val downloadProgress = _downloadProgress.asStateFlow()
@@ -361,6 +373,38 @@ class ControllerConnection(private val context: Context) {
                                     statusMessage == "AUTH_REQUIRED" -> {
                                         _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.", retryable = false)
                                     }
+                                    statusMessage.startsWith("EXPOSURE_RANGE:") -> {
+                                        val numbers = statusMessage.removePrefix("EXPOSURE_RANGE:").split(":").mapNotNull { it.toIntOrNull() }
+                                        if (numbers.size == 3 && numbers[0] <= numbers[1]) {
+                                            _exposureRange.value = numbers[0] to numbers[1]
+                                            _exposureValue.value = numbers[2].coerceIn(numbers[0], numbers[1])
+                                        }
+                                    }
+                                    statusMessage.startsWith("EXPOSURE_VAL:") -> {
+                                        statusMessage.removePrefix("EXPOSURE_VAL:").toIntOrNull()?.let { _exposureValue.value = it }
+                                    }
+                                    statusMessage.startsWith("TIMER:") -> {
+                                        statusMessage.removePrefix("TIMER:").toIntOrNull()?.let { _timerRemaining.value = it.coerceIn(0, 10) }
+                                    }
+                                    statusMessage.startsWith("FOCUS:") -> {
+                                        _focusFeedback.value = statusMessage.removePrefix("FOCUS:")
+                                    }
+                                    statusMessage.startsWith("THUMB:") -> {
+                                        val value = statusMessage.removePrefix("THUMB:")
+                                        val name = value.substringBefore('|')
+                                        val b64 = value.substringAfter('|', "")
+                                        if (name.isNotBlank() && b64.length in 20..120000) {
+                                            try {
+                                                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                                                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
+                                                    _galleryThumbnails.value = (_galleryThumbnails.value + (name to bitmap))
+                                                        .entries.toList().takeLast(80).associate { it.key to it.value }
+                                                }
+                                            } catch (e: Exception) {
+                                                Log.w(TAG, "Miniatura no válida", e)
+                                            }
+                                        }
+                                    }
                                     statusMessage.startsWith("CAMERA_LIST:") -> {
                                         val listStr = statusMessage.removePrefix("CAMERA_LIST:")
                                         _availableCameras.value = listStr.split(",").filter { it.isNotEmpty() }
@@ -409,6 +453,7 @@ class ControllerConnection(private val context: Context) {
                                     }
                                     statusMessage.startsWith("GALLERY_LIST:") -> {
                                         val listStr = statusMessage.removePrefix("GALLERY_LIST:")
+                                        _galleryThumbnails.value = emptyMap()
                                         _galleryFiles.value = if (listStr.isEmpty()) emptyList() else {
                                             listStr.split(",").filter { it.isNotEmpty() }.map { fileStr ->
                                                 val fileParts = fileStr.split("|")
@@ -492,6 +537,28 @@ class ControllerConnection(private val context: Context) {
         _connectionStatus.value = ConnectionState.Disconnected
         _cameraStatus.value = "Idle"
         MelNotifications.showController(context, false)
+    }
+
+    /** Coordenadas relativas al visor, incluidas las rotaciones aplicadas al JPEG. */
+    fun focusAt(x: Float, y: Float) {
+        val (sx, sy) = CameraControls.sensorPoint(x, y, _cameraRotation.value)
+        sendCommand("FOCUS:$sx:$sy")
+    }
+
+    fun setExposure(index: Int) {
+        val (low, high) = _exposureRange.value
+        CameraControls.safeExposure(index, low, high)?.let { sendCommand("SET_EXPOSURE:$it") }
+    }
+
+    fun takePhoto(seconds: Int) {
+        CameraControls.safeTimer(seconds)?.let {
+            sendCommand(if (it == 0) "TAKE_PHOTO" else "TAKE_PHOTO_DELAY:$it")
+        }
+    }
+
+    fun requestThumbnail(name: String) {
+        if (name.isNotBlank() && name.length < 120 && !name.contains("\\n"))
+            sendCommand("GET_THUMB:$name")
     }
 
     fun setRotation(rotation: Int) {

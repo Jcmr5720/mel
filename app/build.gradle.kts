@@ -11,8 +11,8 @@ android {
         applicationId = "com.jcmr5720.mel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
     }
 
     // La clave privada nunca forma parte del repositorio.

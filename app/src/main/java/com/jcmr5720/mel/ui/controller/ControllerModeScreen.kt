@@ -18,6 +18,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -137,6 +139,9 @@ fun ControllerModeScreen(
   val isTorchOn by controllerConnection.isTorchOn.collectAsState()
   val zoomPresets by controllerConnection.zoomPresets.collectAsState()
   val cameraRotation by controllerConnection.cameraRotation.collectAsState()
+  val exposureRange by controllerConnection.exposureRange.collectAsState()
+  val exposureValue by controllerConnection.exposureValue.collectAsState()
+  val timerRemaining by controllerConnection.timerRemaining.collectAsState()
 
   var showInstructions by remember { mutableStateOf(false) }
   var captureMode by remember { mutableStateOf(CaptureMode.PHOTO) }
@@ -146,6 +151,9 @@ fun ControllerModeScreen(
   var manualMode by remember { mutableStateOf(false) }
   var manualIp by remember { mutableStateOf("") }
   var manualPort by remember { mutableStateOf("") }
+  var photoDelay by remember { mutableStateOf(0) }
+  var showExposure by remember { mutableStateOf(false) }
+  var draggingExposure by remember { mutableStateOf<Float?>(null) }
 
   // Trigger instructions dialog when successfully connected
   LaunchedEffect(connectionState) {
@@ -176,7 +184,7 @@ fun ControllerModeScreen(
       discoveredServers.removeAll { it.name == name }
     }
     nsdHelper.onError = { error ->
-      discoveryMessage = "mDNS discovery error: $error"
+      discoveryMessage = "$error. Comprueba la red Wi-Fi y vuelve a buscar."
     }
 
     onDispose {
@@ -272,6 +280,17 @@ fun ControllerModeScreen(
     } else {
       discoveredServers.clear()
       nsdHelper.discoverServices()
+      // Algunos routers tardan en anunciar mDNS. Reintentar solo si no hay
+      // resultados, sin obligar al usuario a pulsar actualizar continuamente.
+      while (true) {
+        delay(9000)
+        if (discoveredServers.isEmpty()) {
+          discoveryMessage = "Buscando de nuevo. Comprueba que ambos teléfonos usen la misma red Wi-Fi."
+          nsdHelper.stopDiscovery()
+          delay(250)
+          nsdHelper.discoverServices()
+        }
+      }
     }
   }
 
@@ -295,10 +314,17 @@ fun ControllerModeScreen(
           bitmap = bitmap.asImageBitmap(),
           contentDescription = "Vista previa en directo",
           contentScale = ContentScale.Fit,
-          modifier = if (fitsByWidth) {
+          modifier = (if (fitsByWidth) {
             Modifier.fillMaxWidth().aspectRatio(bitmapAspect)
           } else {
             Modifier.fillMaxHeight().aspectRatio(bitmapAspect)
+          }).pointerInput(isConnected, cameraRotation) {
+            detectTapGestures { tap ->
+              val x = (tap.x / size.width.toFloat()).coerceIn(0f, 1f)
+              val y = (tap.y / size.height.toFloat()).coerceIn(0f, 1f)
+              controllerConnection.focusAt(x, y)
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            }
           }
         )
       }
@@ -614,14 +640,14 @@ fun ControllerModeScreen(
             Spacer(modifier = Modifier.width(1.dp))
           }
 
-          AnimatedVisibility(visible = transientStatus != null, enter = fadeIn(), exit = fadeOut()) {
+          AnimatedVisibility(visible = transientStatus != null || timerRemaining > 0, enter = fadeIn(), exit = fadeOut()) {
             Box(
               modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.Black.copy(alpha = 0.6f))
                 .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
-              Text(text = transientStatus ?: "", color = NeonCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+              Text(text = if (timerRemaining > 0) "${timerRemaining}s" else transientStatus ?: "", color = NeonCyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             }
           }
         }
@@ -639,9 +665,36 @@ fun ControllerModeScreen(
         if (isConnected) {
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+              if (!isRecording && captureMode == CaptureMode.PHOTO) {
+                Box(
+                  modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(GlassBg)
+                    .clickable {
+                      photoDelay = when (photoDelay) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 }
+                    }.padding(horizontal = 10.dp, vertical = 10.dp)
+                ) {
+                  Text(if (photoDelay == 0) "0s" else "${photoDelay}s",
+                    color = if (photoDelay == 0) TextSecondary else NeonCyan, fontSize = 12.sp)
+                }
+              }
+              if (exposureRange.first < exposureRange.second) {
+                Spacer(Modifier.width(7.dp))
+                Box(
+                  modifier = Modifier.clip(RoundedCornerShape(10.dp))
+                    .background(GlassBg)
+                    .clickable { showExposure = !showExposure }
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                ) {
+                  Text("EV ${if (exposureValue > 0) "+" else ""}$exposureValue",
+                    color = NeonCyan, fontSize = 12.sp)
+                }
+              }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
             OverlayIconButton(
               icon = Icons.Default.CropRotate,
               contentDescription = "Girar imagen",
@@ -655,6 +708,24 @@ fun ControllerModeScreen(
               tint = if (isTorchOn) NeonCyan else TextSecondary,
               onClick = { controllerConnection.sendCommand("TOGGLE_TORCH") }
             )
+            }
+          }
+          if (showExposure && exposureRange.first < exposureRange.second) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+              Text("Exposición", color = TextPrimary, fontSize = 12.sp)
+              Slider(
+                value = (draggingExposure ?: exposureValue.toFloat()).coerceIn(
+                  exposureRange.first.toFloat(), exposureRange.second.toFloat()
+                ),
+                onValueChange = { draggingExposure = it },
+                onValueChangeFinished = {
+                  draggingExposure?.let { controllerConnection.setExposure(it.toInt()) }
+                  draggingExposure = null
+                },
+                valueRange = exposureRange.first.toFloat()..exposureRange.second.toFloat(),
+                colors = SliderDefaults.colors(activeTrackColor = NeonCyan, thumbColor = NeonCyan)
+              )
+            }
           }
           if (maxZoom > minZoom) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -719,7 +790,7 @@ fun ControllerModeScreen(
 
           ModeSwitch(
             mode = captureMode,
-            enabled = !isRecording,
+            enabled = !isRecording && timerRemaining == 0,
             onModeChange = { captureMode = it },
             modifier = Modifier.align(Alignment.CenterHorizontally)
           )
@@ -767,10 +838,14 @@ fun ControllerModeScreen(
                 when {
                   isRecording -> controllerConnection.sendCommand("STOP_RECORDING")
                   captureMode == CaptureMode.PHOTO -> {
-                    controllerConnection.sendCommand("TAKE_PHOTO")
-                    coroutineScope.launch {
-                      shutterFlashAlpha.snapTo(0.85f)
-                      shutterFlashAlpha.animateTo(0f, tween(220))
+                    if (timerRemaining > 0) {
+                      controllerConnection.sendCommand("CANCEL_TIMER")
+                    } else {
+                      controllerConnection.takePhoto(photoDelay)
+                      if (photoDelay == 0) coroutineScope.launch {
+                        shutterFlashAlpha.snapTo(0.85f)
+                        shutterFlashAlpha.animateTo(0f, tween(220))
+                      }
                     }
                   }
                   captureMode == CaptureMode.VIDEO -> controllerConnection.sendCommand("START_RECORDING")
