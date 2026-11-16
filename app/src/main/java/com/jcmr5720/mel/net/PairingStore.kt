@@ -28,7 +28,7 @@ object PairingStore {
         prefs.getString(SERVER_TOKEN, null)?.let { return it }
         val bytes = ByteArray(32)
         SecureRandom().nextBytes(bytes)
-        val token = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE)
+        val token = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
         prefs.edit().putString(SERVER_TOKEN, token).commit()
         return token
     }
