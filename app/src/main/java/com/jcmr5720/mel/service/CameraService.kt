@@ -131,7 +131,7 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -650,6 +650,7 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun sendFeedbackToClient(message: String) {
+        if (!activeClientAuthorized && message != "AUTH_FAILED" && message != "AUTH_REQUIRED") return
         val client = activeClientSocket ?: return
         if (client.isClosed) return
         serviceScope.launch(Dispatchers.IO) {
