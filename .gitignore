@@ -14,3 +14,14 @@
 .cxx
 local.properties
 /context
+
+# Claves y credenciales privadas de firma (nunca se versionan)
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+keystore.properties
+signing.properties
+*.env
+.env*
