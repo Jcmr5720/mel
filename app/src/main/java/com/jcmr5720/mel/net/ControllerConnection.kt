@@ -294,36 +294,42 @@ class ControllerConnection(private val context: Context) {
                     val nextBoundaryIndex = findSequence(buffer, boundary, firstBoundaryIndex + boundary.size, bufferLength)
                     if (nextBoundaryIndex == -1) break
 
-                    val frameLength = nextBoundaryIndex - firstBoundaryIndex
-                    val frameBytes = ByteArray(frameLength)
-                    System.arraycopy(buffer, firstBoundaryIndex, frameBytes, 0, frameLength)
-
-                    // Find where JPEG data starts (SOI marker: 0xFF, 0xD8)
-                    val jpegStartIndex = findSequence(frameBytes, byteArrayOf(0xFF.toByte(), 0xD8.toByte()), 0, frameBytes.size)
+                    // Decodificar directamente desde el búfer de red: sin copias JPEG.
+                    val jpegStartIndex = findSequence(
+                        buffer, byteArrayOf(0xFF.toByte(), 0xD8.toByte()),
+                        firstBoundaryIndex, nextBoundaryIndex
+                    )
                     if (jpegStartIndex != -1) {
-                        val jpegBytes = ByteArray(frameBytes.size - jpegStartIndex)
-                        System.arraycopy(frameBytes, jpegStartIndex, jpegBytes, 0, jpegBytes.size)
-
                         val bitmap = withContext(Dispatchers.Default) {
                             try {
-                                val raw = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size)
-                                if (raw != null) {
-                                    val matrix = android.graphics.Matrix().apply { postRotate(_cameraRotation.value.toFloat()) }
-                                    Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
-                                } else {
-                                    null
+                                val options = BitmapFactory.Options().apply {
+                                    inPreferredConfig = Bitmap.Config.RGB_565
                                 }
-                            } catch (e: OutOfMemoryError) {
-                                null
-                            }
+                                val raw = BitmapFactory.decodeByteArray(
+                                    buffer, jpegStartIndex, nextBoundaryIndex - jpegStartIndex, options
+                                )
+                                if (raw == null) null
+                                else {
+                                    val angle = ((_cameraRotation.value % 360) + 360) % 360
+                                    if (angle == 0) raw
+                                    else {
+                                        val matrix = android.graphics.Matrix().apply {
+                                            postRotate(angle.toFloat())
+                                        }
+                                        val rotated = Bitmap.createBitmap(
+                                            raw, 0, 0, raw.width, raw.height, matrix, true
+                                        )
+                                        if (rotated !== raw) raw.recycle()
+                                        rotated
+                                    }
+                                }
+                            } catch (_: OutOfMemoryError) { null }
                         }
-                        if (bitmap != null) {
-                            _viewfinderState.value = bitmap
-                        }
+                        if (bitmap != null) _viewfinderState.value = bitmap
                     } else {
                         // Check for inline status feedback
                         try {
-                            val text = String(frameBytes, Charsets.UTF_8)
+                            val text = String(buffer, firstBoundaryIndex, nextBoundaryIndex - firstBoundaryIndex, Charsets.UTF_8)
                             if (text.contains("STATUS:")) {
                                 val statusMessage = text.substringAfter("STATUS:").substringBefore("\r").substringBefore("\n").trim()
                                 Log.d(TAG, "Parsed inline status message: $statusMessage")
