@@ -31,6 +31,10 @@
             </intent-filter>
         </activity>
 
+        <receiver
+            android:name=".notification.MelActionReceiver"
+            android:exported="false" />
+
         <!-- Camera Foreground Service -->
         <service
             android:name=".service.CameraService"
