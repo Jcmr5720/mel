@@ -4,55 +4,87 @@ import android.content.Context
 import android.util.Base64
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.UUID
 
 /**
- * Emparejamiento persistente por instalación.
- * Se utiliza solamente en redes privadas: el transporte TCP de Mel no está cifrado.
+ * Tokens independientes por dispositivo. Mel sigue requiriendo una red Wi-Fi
+ * de confianza: las credenciales y el video todavía viajan por TCP sin TLS.
  */
 object PairingStore {
     private const val FILE = "mel_pairings"
-    private const val SERVER_TOKEN = "server_token"
+    private const val CLIENT_ID = "client_id"
     private const val PREFERRED_DEVICE = "preferred_device"
+    private const val SERVER_PREFIX = "server_"
+    private const val DEVICE_PREFIX = "device_"
+    private val random = SecureRandom()
 
     private fun preferences(context: Context) =
         context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
 
-    private fun deviceKey(name: String): String =
-        "device_" + MessageDigest.getInstance("SHA-256")
-            .digest(name.toByteArray(Charsets.UTF_8))
+    private fun hashedKey(prefix: String, id: String): String =
+        prefix + MessageDigest.getInstance("SHA-256")
+            .digest(id.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it) }
 
     @Synchronized
-    fun serverToken(context: Context): String {
+    fun clientId(context: Context): String {
         val prefs = preferences(context)
-        prefs.getString(SERVER_TOKEN, null)?.let { return it }
-        val bytes = ByteArray(32)
-        SecureRandom().nextBytes(bytes)
-        val token = Base64.encodeToString(bytes, Base64.NO_WRAP or Base64.URL_SAFE or Base64.NO_PADDING)
-        prefs.edit().putString(SERVER_TOKEN, token).commit()
-        return token
+        prefs.getString(CLIENT_ID, null)?.let { return it }
+        val id = UUID.randomUUID().toString()
+        prefs.edit().putString(CLIENT_ID, id).commit()
+        return id
     }
 
-    fun tokenFor(context: Context, name: String): String? =
-        preferences(context).getString(deviceKey(name), null)
+    fun tokenFor(context: Context, serviceName: String): String? =
+        preferences(context).getString(hashedKey(DEVICE_PREFIX, serviceName), null)
 
     fun preferredDevice(context: Context): String? =
         preferences(context).getString(PREFERRED_DEVICE, null)
 
-    fun remember(context: Context, name: String, token: String) {
-        if (!token.matches(Regex("[A-Za-z0-9_-]{43}"))) return
+    fun remember(context: Context, serviceName: String, token: String) {
+        if (!AccessProtocol.validToken(token)) return
         preferences(context).edit()
-            .putString(deviceKey(name), token)
-            .putString(PREFERRED_DEVICE, name)
+            .putString(hashedKey(DEVICE_PREFIX, serviceName), token)
+            .putString(PREFERRED_DEVICE, serviceName)
             .apply()
     }
 
-    fun forget(context: Context, name: String) {
+    fun forget(context: Context, serviceName: String) {
         val prefs = preferences(context)
-        val editor = prefs.edit().remove(deviceKey(name))
-        if (prefs.getString(PREFERRED_DEVICE, null) == name) {
-            editor.remove(PREFERRED_DEVICE)
-        }
+        val editor = prefs.edit().remove(hashedKey(DEVICE_PREFIX, serviceName))
+        if (prefs.getString(PREFERRED_DEVICE, null) == serviceName) editor.remove(PREFERRED_DEVICE)
         editor.apply()
+    }
+
+    @Synchronized
+    fun authorizeClient(context: Context, clientId: String): String? {
+        if (!AccessProtocol.validClientId(clientId)) return null
+        val prefs = preferences(context)
+        val key = hashedKey(SERVER_PREFIX, clientId)
+        prefs.getString(key, null)?.let { return it }
+        val raw = ByteArray(32)
+        random.nextBytes(raw)
+        val token = Base64.encodeToString(
+            raw, Base64.NO_PADDING or Base64.NO_WRAP or Base64.URL_SAFE
+        )
+        prefs.edit().putString(key, token).commit()
+        return token
+    }
+
+    fun isAuthorized(context: Context, clientId: String, token: String): Boolean {
+        if (!AccessProtocol.validClientId(clientId) || !AccessProtocol.validToken(token)) return false
+        val trusted = preferences(context)
+            .getString(hashedKey(SERVER_PREFIX, clientId), null) ?: return false
+        return MessageDigest.isEqual(
+            trusted.toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII)
+        )
+    }
+
+    @Synchronized
+    fun revokeAllControllers(context: Context) {
+        val prefs = preferences(context)
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith(SERVER_PREFIX) }.forEach(editor::remove)
+        editor.commit()
     }
 }
