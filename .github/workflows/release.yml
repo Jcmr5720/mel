@@ -10,6 +10,8 @@ concurrency:
 
 jobs:
   release:
+    # No ejecutar código de ramas de desarrollo con acceso a la clave privada.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read
