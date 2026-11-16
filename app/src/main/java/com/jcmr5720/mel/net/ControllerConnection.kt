@@ -28,6 +28,7 @@ class ControllerConnection(private val context: Context) {
     private val connectionScope = CoroutineScope(Dispatchers.IO + connectionJob)
     private val commandMutex = Mutex()
     private var zoomJob: Job? = null
+    private val connectionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
     @Volatile private var connectedDeviceName: String? = null
     @Volatile private var manualDisconnect = false
 
@@ -102,9 +103,11 @@ class ControllerConnection(private val context: Context) {
         disconnect()
         manualDisconnect = false
         val token = PairingStore.tokenFor(context, name)
+        val clientId = PairingStore.clientId(context)
+        val generation = connectionGeneration.get()
         val auth = when {
-            pin.matches(Regex("[0-9]{6}")) -> "AUTH:$pin"
-            !token.isNullOrEmpty() -> "AUTH_TOKEN:$token"
+            pin.matches(Regex("[0-9]{6}")) -> "AUTH_PIN:$clientId:$pin"
+            !token.isNullOrEmpty() -> "AUTH_TOKEN:$clientId:$token"
             else -> {
                 _connectionStatus.value = ConnectionState.Error(
                     "Introduce el PIN del teléfono cámara para emparejar."
@@ -120,7 +123,12 @@ class ControllerConnection(private val context: Context) {
             try {
                 s.tcpNoDelay = true
                 s.keepAlive = true
-                s.connect(InetSocketAddress(ip, port), 5000)
+                s.soTimeout = 15000
+                s.connect(InetSocketAddress(ip, port), 4000)
+                if (connectionGeneration.get() != generation) {
+                    s.close()
+                    return@launch
+                }
                 socket = s
                 s.getOutputStream().write("$auth\n".toByteArray(Charsets.UTF_8))
                 s.getOutputStream().flush()
@@ -335,6 +343,9 @@ class ControllerConnection(private val context: Context) {
                                         )
                                         MelNotifications.showController(context, false)
                                     }
+                                    statusMessage == "AUTH_LOCKED" -> {
+                                        _connectionStatus.value = ConnectionState.Error("Demasiados intentos. Espera un minuto.")
+                                    }
                                     statusMessage == "AUTH_REQUIRED" -> {
                                         _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.")
                                     }
@@ -459,6 +470,7 @@ class ControllerConnection(private val context: Context) {
     }
 
     fun disconnect() {
+        connectionGeneration.incrementAndGet()
         manualDisconnect = true
         zoomJob?.cancel()
         val old = socket
