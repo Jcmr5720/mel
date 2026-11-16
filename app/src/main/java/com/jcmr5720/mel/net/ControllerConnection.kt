@@ -7,6 +7,11 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.jcmr5720.mel.notification.MelNotifications
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -21,6 +26,9 @@ class ControllerConnection(private val context: Context) {
     private var socket: Socket? = null
     private val connectionJob = SupervisorJob()
     private val connectionScope = CoroutineScope(Dispatchers.IO + connectionJob)
+    private val commandMutex = Mutex()
+    private var zoomJob: Job? = null
+    @Volatile private var connectedDeviceName: String? = null
 
     private val _viewfinderState = MutableStateFlow<Bitmap?>(null)
     val viewfinderState = _viewfinderState.asStateFlow()
@@ -84,28 +92,50 @@ class ControllerConnection(private val context: Context) {
         private const val TAG = "ControllerConnection"
     }
 
-    fun connect(ip: String, port: Int, pin: String) {
+    /** El PIN solo se solicita al emparejar por primera vez. */
+    fun connect(name: String, ip: String, port: Int, pin: String = "") {
         disconnect()
-        if (!pin.matches(Regex("[0-9]{6}"))) {
-            _connectionStatus.value = ConnectionState.Error("Escribe el PIN de seis dígitos mostrado en la cámara")
-            return
+        val token = PairingStore.tokenFor(context, name)
+        val auth = when {
+            pin.matches(Regex("[0-9]{6}")) -> "AUTH:$pin"
+            !token.isNullOrEmpty() -> "AUTH_TOKEN:$token"
+            else -> {
+                _connectionStatus.value = ConnectionState.Error(
+                    "Introduce el PIN del teléfono cámara para emparejar."
+                )
+                return
+            }
         }
 
+        connectedDeviceName = name
         _connectionStatus.value = ConnectionState.Connecting
         connectionScope.launch {
+            val s = Socket()
             try {
-                val s = Socket()
+                s.tcpNoDelay = true
+                s.keepAlive = true
                 s.connect(InetSocketAddress(ip, port), 5000)
                 socket = s
-                s.getOutputStream().write("AUTH:$pin\n".toByteArray(Charsets.UTF_8))
+                s.getOutputStream().write("$auth\n".toByteArray(Charsets.UTF_8))
                 s.getOutputStream().flush()
-                Log.d(TAG, "Pairing request sent to $ip:$port")
-
-                // Ingest MJPEG stream
                 readMjpegStream(s)
             } catch (e: Exception) {
+                if (socket === s || socket == null) {
+                    _connectionStatus.value = ConnectionState.Error(
+                        e.localizedMessage ?: "No se pudo conectar"
+                    )
+                    MelNotifications.showController(context, false)
+                }
                 Log.e(TAG, "Connection failed", e)
-                _connectionStatus.value = ConnectionState.Error(e.localizedMessage ?: "Connection failed")
+            } finally {
+                if (socket === s) {
+                    socket = null
+                    if (_connectionStatus.value !is ConnectionState.Error) {
+                        _connectionStatus.value = ConnectionState.Disconnected
+                    }
+                    MelNotifications.showController(context, false)
+                }
+                try { s.close() } catch (_: IOException) { }
             }
         }
     }
@@ -284,11 +314,20 @@ class ControllerConnection(private val context: Context) {
                                 val statusMessage = text.substringAfter("STATUS:").substringBefore("\r").substringBefore("\n").trim()
                                 Log.d(TAG, "Parsed inline status message: $statusMessage")
                                 when {
-                                    statusMessage == "AUTH_OK" -> {
+                                    statusMessage.startsWith("AUTH_OK:") -> {
+                                        val issuedToken = statusMessage.removePrefix("AUTH_OK:")
+                                        connectedDeviceName?.let { name ->
+                                            PairingStore.remember(context, name, issuedToken)
+                                        }
                                         _connectionStatus.value = ConnectionState.Connected
+                                        MelNotifications.showController(context, true)
                                     }
                                     statusMessage == "AUTH_FAILED" -> {
-                                        _connectionStatus.value = ConnectionState.Error("PIN incorrecto. Comprueba el número en el teléfono cámara.")
+                                        connectedDeviceName?.let { PairingStore.forget(context, it) }
+                                        _connectionStatus.value = ConnectionState.Error(
+                                            "Autorización rechazada. Comprueba el PIN en la cámara."
+                                        )
+                                        MelNotifications.showController(context, false)
                                     }
                                     statusMessage == "AUTH_REQUIRED" -> {
                                         _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.")
@@ -380,42 +419,48 @@ class ControllerConnection(private val context: Context) {
             }
         } catch (e: IOException) {
             Log.e(TAG, "MJPEG stream read error", e)
-        } finally {
-            if (_connectionStatus.value !is ConnectionState.Error) {
-                _connectionStatus.value = ConnectionState.Disconnected
+        }
+    }
+
+    /** Mantiene orden de comandos y evita escribir concurrentemente en el socket. */
+    private suspend fun writeCommand(command: String) {
+        commandMutex.withLock {
+            val s = socket ?: return@withLock
+            if (s.isClosed || _connectionStatus.value !is ConnectionState.Connected) return@withLock
+            try {
+                s.getOutputStream().write((command + "\n").toByteArray(Charsets.UTF_8))
+                s.getOutputStream().flush()
+            } catch (e: IOException) {
+                Log.e(TAG, "Command failed", e)
+                _connectionStatus.value = ConnectionState.Error("Se perdió la conexión")
+                MelNotifications.showController(context, false)
             }
         }
     }
 
     fun sendCommand(command: String) {
-        val s = socket
-        if (s == null || s.isClosed) {
-            Log.w(TAG, "Cannot send command, socket not connected")
-            return
-        }
-        connectionScope.launch {
-            try {
-                val writer = s.getOutputStream().bufferedWriter()
-                writer.write("$command\n")
-                writer.flush()
-                Log.d(TAG, "Sent command: $command")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to send command $command", e)
-                _connectionStatus.value = ConnectionState.Error("Send failed: ${e.localizedMessage}")
-            }
+        // El disparo y la grabación tienen prioridad sobre el zoom pendiente.
+        if (!command.startsWith("SET_ZOOM:")) zoomJob?.cancel()
+        connectionScope.launch { writeCommand(command) }
+    }
+
+    fun setZoom(value: Float, immediate: Boolean = false) {
+        zoomJob?.cancel()
+        zoomJob = connectionScope.launch {
+            if (!immediate) delay(45)
+            writeCommand("SET_ZOOM:$value")
         }
     }
 
     fun disconnect() {
-        try {
-            socket?.close()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error closing socket during disconnect", e)
-        }
+        zoomJob?.cancel()
+        val old = socket
         socket = null
+        try { old?.close() } catch (_: IOException) { }
         _viewfinderState.value = null
         _connectionStatus.value = ConnectionState.Disconnected
         _cameraStatus.value = "Idle"
+        MelNotifications.showController(context, false)
     }
 
     fun setRotation(rotation: Int) {
