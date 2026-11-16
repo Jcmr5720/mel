@@ -84,8 +84,12 @@ class ControllerConnection(private val context: Context) {
         private const val TAG = "ControllerConnection"
     }
 
-    fun connect(ip: String, port: Int) {
+    fun connect(ip: String, port: Int, pin: String) {
         disconnect()
+        if (!pin.matches(Regex("[0-9]{6}"))) {
+            _connectionStatus.value = ConnectionState.Error("Escribe el PIN de seis dígitos mostrado en la cámara")
+            return
+        }
 
         _connectionStatus.value = ConnectionState.Connecting
         connectionScope.launch {
@@ -93,8 +97,9 @@ class ControllerConnection(private val context: Context) {
                 val s = Socket()
                 s.connect(InetSocketAddress(ip, port), 5000)
                 socket = s
-                _connectionStatus.value = ConnectionState.Connected
-                Log.d(TAG, "Connected to remote camera at $ip:$port")
+                s.getOutputStream().write("AUTH:$pin\n".toByteArray(Charsets.UTF_8))
+                s.getOutputStream().flush()
+                Log.d(TAG, "Pairing request sent to $ip:$port")
 
                 // Ingest MJPEG stream
                 readMjpegStream(s)
@@ -279,6 +284,15 @@ class ControllerConnection(private val context: Context) {
                                 val statusMessage = text.substringAfter("STATUS:").substringBefore("\r").substringBefore("\n").trim()
                                 Log.d(TAG, "Parsed inline status message: $statusMessage")
                                 when {
+                                    statusMessage == "AUTH_OK" -> {
+                                        _connectionStatus.value = ConnectionState.Connected
+                                    }
+                                    statusMessage == "AUTH_FAILED" -> {
+                                        _connectionStatus.value = ConnectionState.Error("PIN incorrecto. Comprueba el número en el teléfono cámara.")
+                                    }
+                                    statusMessage == "AUTH_REQUIRED" -> {
+                                        _connectionStatus.value = ConnectionState.Error("La cámara requiere autorización.")
+                                    }
                                     statusMessage.startsWith("CAMERA_LIST:") -> {
                                         val listStr = statusMessage.removePrefix("CAMERA_LIST:")
                                         _availableCameras.value = listStr.split(",").filter { it.isNotEmpty() }
@@ -367,7 +381,9 @@ class ControllerConnection(private val context: Context) {
         } catch (e: IOException) {
             Log.e(TAG, "MJPEG stream read error", e)
         } finally {
-            _connectionStatus.value = ConnectionState.Disconnected
+            if (_connectionStatus.value !is ConnectionState.Error) {
+                _connectionStatus.value = ConnectionState.Disconnected
+            }
         }
     }
 
