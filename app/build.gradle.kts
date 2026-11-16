@@ -22,7 +22,7 @@ android {
     val releaseKeyPassword = System.getenv("MEL_KEY_PASSWORD")
     val releaseKeyAlias = System.getenv("MEL_KEY_ALIAS")
     val canSignRelease = releaseKeyFile != null &&
-        java.io.File(releaseKeyFile).isFile &&
+        file(releaseKeyFile).isFile &&
         !releaseStorePassword.isNullOrBlank() &&
         !releaseKeyPassword.isNullOrBlank() &&
         !releaseKeyAlias.isNullOrBlank()
