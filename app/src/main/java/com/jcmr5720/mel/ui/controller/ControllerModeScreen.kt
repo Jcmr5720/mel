@@ -343,7 +343,7 @@ fun ControllerModeScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
           ) {
-            Text(text = "Select a Camera Server", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            Text(text = "Selecciona tu cámara", color = TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             IconButton(onClick = {
               discoveredServers.clear()
               nsdHelper.discoverServices()
@@ -363,15 +363,18 @@ fun ControllerModeScreen(
             lineHeight = 16.sp
           )
           Spacer(modifier = Modifier.height(16.dp))
-          OutlinedTextField(
-            value = pairingPin,
-            onValueChange = { pairingPin = it.filter { c -> c.isDigit() }.take(6) },
-            label = { Text("PIN del teléfono cámara") },
-            supportingText = { Text("Consulta los 6 dígitos en el celular del trípode", color = TextSecondary) },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth()
-          )
+          if (discoveredServers.isEmpty() ||
+              discoveredServers.any { PairingStore.tokenFor(context, it.name) == null }) {
+            OutlinedTextField(
+              value = pairingPin,
+              onValueChange = { pairingPin = it.filter { c -> c.isDigit() }.take(6) },
+              label = { Text("PIN (solo la primera vez)") },
+              supportingText = { Text("Lo encontrarás en el teléfono del trípode", color = TextSecondary) },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+              modifier = Modifier.fillMaxWidth()
+            )
+          }
           Spacer(modifier = Modifier.height(12.dp))
 
           if (discoveredServers.isEmpty()) {
@@ -407,9 +410,10 @@ fun ControllerModeScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .background(GlassBg)
                     .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
-                    .clickable(enabled = pairingPin.length == 6) {
+                    .clickable(enabled = pairingPin.length == 6 || PairingStore.tokenFor(context, server.name) != null) {
+                      autoAttempted = server.name
                       selectedServer = server
-                      controllerConnection.connect(server.ip, server.port, pairingPin)
+                      controllerConnection.connect(server.name, server.ip, server.port, pairingPin)
                     }
                     .padding(16.dp),
                   verticalAlignment = Alignment.CenterVertically
@@ -418,6 +422,9 @@ fun ControllerModeScreen(
                   Spacer(modifier = Modifier.width(12.dp))
                   Column(modifier = Modifier.weight(1f)) {
                     Text(text = server.name, color = TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                      if (PairingStore.tokenFor(context, server.name) != null) {
+                        Text("Emparejada · conexión rápida", color = NeonCyan, fontSize = 11.sp)
+                      }
                     Text(text = "${server.ip}:${server.port}", color = TextSecondary, fontSize = 11.sp)
                   }
                 }
@@ -591,7 +598,7 @@ fun ControllerModeScreen(
                           .clip(RoundedCornerShape(8.dp))
                           .background(if (isSelected) NeonCyan else Color.Black.copy(alpha = 0.4f))
                           .border(1.dp, if (isSelected) NeonCyan else GlassBorder, RoundedCornerShape(8.dp))
-                          .clickable { controllerConnection.sendCommand("SET_ZOOM:$preset") }
+                          .clickable { draggedZoom = null; controllerConnection.setZoom(preset, immediate = true) }
                           .padding(horizontal = 8.dp, vertical = 4.dp)
                       ) {
                         Text(
@@ -607,8 +614,15 @@ fun ControllerModeScreen(
               }
 
               Slider(
-                value = currentZoom,
-                onValueChange = { valZoom -> controllerConnection.sendCommand("SET_ZOOM:$valZoom") },
+                value = (draggedZoom ?: currentZoom).coerceIn(minZoom, maxZoom),
+                onValueChange = { valZoom ->
+                  draggedZoom = valZoom
+                  controllerConnection.setZoom(valZoom)
+                },
+                onValueChangeFinished = {
+                  controllerConnection.setZoom(draggedZoom ?: currentZoom, immediate = true)
+                  draggedZoom = null
+                },
                 valueRange = minZoom..maxZoom,
                 colors = SliderDefaults.colors(
                   activeTrackColor = NeonCyan,
