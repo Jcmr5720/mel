@@ -68,6 +68,7 @@ fun CameraModeScreen(
 
   // Observables from service
   val isRunning by CameraService.isRunning.collectAsState()
+  val pin by CameraService.pairingCode.collectAsState()
   val port by CameraService.serverPort.collectAsState()
   val clientConnected by CameraService.clientConnected.collectAsState()
   val clientIp by CameraService.clientIp.collectAsState()
@@ -175,6 +176,10 @@ fun CameraModeScreen(
       colors = CardDefaults.cardColors(containerColor = GlassBg)
     ) {
       Column(modifier = Modifier.padding(20.dp)) {
+        if (isRunning) {
+          InfoRow(label = "PIN de acceso", value = pin, valueColor = NeonCyan)
+          Spacer(modifier = Modifier.height(12.dp))
+        }
         InfoRow(
           label = "Local IP Address",
           value = if (isRunning) getIPAddress(true) else "N/A"
@@ -272,7 +277,7 @@ fun CameraModeScreen(
         instructions = listOf(
           "Ensure both devices are on the same Wi-Fi network (or host Hotspot from one).",
           "Note the Local IP Address shown on this screen.",
-          "Open the app on the Controller device and go to Controller Mode.",
+          "Abre Mel en el otro teléfono, entra a Control e introduce el PIN mostrado aquí.",
           "Keep this screen open to allow continuous background streaming."
         ),
         prefKey = "never_show_server_instructions",
