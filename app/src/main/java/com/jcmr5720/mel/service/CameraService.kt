@@ -370,6 +370,7 @@ class CameraService : Service(), LifecycleOwner {
         serviceScope.launch(Dispatchers.IO) {
             try {
                 synchronized(writeLock) {
+                    if (client !== activeClientSocket || !activeClientAuthorized) return@synchronized
                     val outputStream = client.getOutputStream()
                     val header = "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ${jpegBytes.size}\r\n\r\n"
                     outputStream.write(header.toByteArray(Charsets.UTF_8))
@@ -416,6 +417,12 @@ class CameraService : Service(), LifecycleOwner {
                 // constrains the aspect ratio of the stream CameraX picks.
                 val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
                     .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(
+                        androidx.camera.core.resolutionselector.ResolutionStrategy(
+                            android.util.Size(960, 720),
+                            androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                        )
+                    )
                     .build()
                 imageAnalysis = ImageAnalysis.Builder()
                     .setResolutionSelector(resolutionSelector)
@@ -692,22 +699,16 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     private fun sendFeedbackToClient(message: String) {
-        if (!activeClientAuthorized && message != "AUTH_FAILED" && message != "AUTH_REQUIRED") return
+        if (!activeClientAuthorized) return
         val client = activeClientSocket ?: return
-        if (client.isClosed) return
         serviceScope.launch(Dispatchers.IO) {
             try {
-                synchronized(writeLock) {
-                    val outputStream = client.getOutputStream()
-                    val payload = "STATUS:$message"
-                    val header = "--frame\r\nContent-Type: text/plain\r\nContent-Length: ${payload.length}\r\n\r\n"
-                    outputStream.write(header.toByteArray(Charsets.UTF_8))
-                    outputStream.write(payload.toByteArray(Charsets.UTF_8))
-                    outputStream.write("\r\n".toByteArray(Charsets.UTF_8))
-                    outputStream.flush()
+                if (activeClientSocket === client && activeClientAuthorized) {
+                    sendStatusToSocket(client, message)
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to send status update to client", e)
+            } catch (e: IOException) {
+                Log.w(TAG, "No se pudo enviar el estado al controlador", e)
+                closeActiveClient(client)
             }
         }
     }
