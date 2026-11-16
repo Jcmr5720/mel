@@ -398,7 +398,7 @@ class ControllerConnection(private val context: Context) {
                                                 val bytes = Base64.decode(b64, Base64.DEFAULT)
                                                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.let { bitmap ->
                                                     _galleryThumbnails.value = (_galleryThumbnails.value + (name to bitmap))
-                                                        .entries.takeLast(80).associate { it.key to it.value }
+                                                        .entries.toList().takeLast(80).associate { it.key to it.value }
                                                 }
                                             } catch (e: Exception) {
                                                 Log.w(TAG, "Miniatura no válida", e)
