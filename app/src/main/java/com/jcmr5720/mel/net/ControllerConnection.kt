@@ -29,6 +29,11 @@ class ControllerConnection(private val context: Context) {
     private val commandMutex = Mutex()
     private var zoomJob: Job? = null
     @Volatile private var connectedDeviceName: String? = null
+    @Volatile private var manualDisconnect = false
+
+    val canAutoReconnect: Boolean get() = !manualDisconnect
+
+    fun enableAutoReconnect() { manualDisconnect = false }
 
     private val _viewfinderState = MutableStateFlow<Bitmap?>(null)
     val viewfinderState = _viewfinderState.asStateFlow()
@@ -95,6 +100,7 @@ class ControllerConnection(private val context: Context) {
     /** El PIN solo se solicita al emparejar por primera vez. */
     fun connect(name: String, ip: String, port: Int, pin: String = "") {
         disconnect()
+        manualDisconnect = false
         val token = PairingStore.tokenFor(context, name)
         val auth = when {
             pin.matches(Regex("[0-9]{6}")) -> "AUTH:$pin"
@@ -453,6 +459,7 @@ class ControllerConnection(private val context: Context) {
     }
 
     fun disconnect() {
+        manualDisconnect = true
         zoomJob?.cancel()
         val old = socket
         socket = null
