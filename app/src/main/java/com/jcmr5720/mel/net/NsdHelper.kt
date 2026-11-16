@@ -182,7 +182,16 @@ class NsdHelper(context: Context) {
                 finished()
             }
             override fun onServiceResolved(info: NsdServiceInfo) {
-                val ip = info.host?.hostAddress
+                // Android 14+ entrega todas las IP; preferir IPv4 compatible
+                // con la conexión manual y con la mayoría de hotspots.
+                val host = if (Build.VERSION.SDK_INT >= 34) {
+                    info.hostAddresses.firstOrNull { it is java.net.Inet4Address }
+                        ?: info.hostAddresses.firstOrNull()
+                } else {
+                    @Suppress("DEPRECATION")
+                    info.host
+                }
+                val ip = host?.hostAddress
                 if (discoveryListener != null && ip != null && info.port in 1..65535) {
                     dispatch { onServiceResolved?.invoke(info.serviceName, ip, info.port) }
                 }
