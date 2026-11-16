@@ -68,34 +68,20 @@ fun MainScreen(
   modifier: Modifier = Modifier,
 ) {
   val context = LocalContext.current
-  val permissions = remember {
-    val list = mutableListOf(
-      Manifest.permission.CAMERA,
-      Manifest.permission.RECORD_AUDIO
-    )
+  val cameraPermissions = remember {
+    val list = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       list.add(Manifest.permission.POST_NOTIFICATIONS)
     }
     list.toTypedArray()
   }
 
-  var permissionsGranted by remember {
-    mutableStateOf(
-      permissions.all {
-        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-      }
-    )
-  }
-
+  // Controller mode never needs camera or microphone access.
   val permissionLauncher = rememberLauncherForActivityResult(
     contract = ActivityResultContracts.RequestMultiplePermissions()
-  ) { results ->
-    permissionsGranted = results.values.all { it }
-  }
-
-  LaunchedEffect(Unit) {
-    if (!permissionsGranted) {
-      permissionLauncher.launch(permissions)
+  ) {
+    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+      onItemClick(CameraMode)
     }
   }
 
@@ -104,13 +90,19 @@ fun MainScreen(
       .fillMaxSize()
       .background(DarkBg)
   ) {
-    if (!permissionsGranted) {
-      PermissionRequiredScreen(
-        onRequestPermissions = { permissionLauncher.launch(permissions) }
-      )
-    } else {
-      DashboardScreen(onItemClick = onItemClick)
-    }
+    DashboardScreen(
+      onItemClick = { destination ->
+        if (destination == CameraMode) {
+          val missing = cameraPermissions.filter {
+            ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+          }
+          if (missing.isNotEmpty()) permissionLauncher.launch(missing.toTypedArray())
+          else onItemClick(destination)
+        } else {
+          onItemClick(destination)
+        }
+      }
+    )
   }
 }
 
