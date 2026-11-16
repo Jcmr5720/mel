@@ -11,15 +11,42 @@ android {
         applicationId = "com.jcmr5720.mel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    // La clave privada nunca forma parte del repositorio.
+    // En CI se firma con una clave estable si existen las variables de entorno.
+    val releaseKeyFile = System.getenv("MEL_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val releaseStorePassword = System.getenv("MEL_KEYSTORE_PASSWORD")
+    val releaseKeyPassword = System.getenv("MEL_KEY_PASSWORD")
+    val releaseKeyAlias = System.getenv("MEL_KEY_ALIAS")
+    val canSignRelease = releaseKeyFile != null &&
+        file(releaseKeyFile).isFile &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank()
+
+    if (canSignRelease) {
+        signingConfigs {
+            create("melRelease") {
+                storeFile = file(releaseKeyFile!!)
+                storePassword = releaseStorePassword
+                keyPassword = releaseKeyPassword
+                keyAlias = releaseKeyAlias
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            // Nunca usar la firma temporal de debug para APK de distribución.
+            if (canSignRelease) signingConfig = signingConfigs.getByName("melRelease")
         }
     }
     compileOptions {

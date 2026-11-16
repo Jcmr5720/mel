@@ -8,6 +8,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
@@ -37,7 +40,11 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    MainNavigation(requestedMode)
+                    // Respetar barras de estado, navegación por botones o gestos,
+                    // recortes de pantalla y teclado sin perder el fondo edge-to-edge.
+                    Box(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
+                        MainNavigation(requestedMode)
+                    }
                 }
             }
         }
