@@ -184,7 +184,7 @@ fun ControllerModeScreen(
       discoveredServers.removeAll { it.name == name }
     }
     nsdHelper.onError = { error ->
-      discoveryMessage = "mDNS discovery error: $error"
+      discoveryMessage = "$error. Comprueba la red Wi-Fi y vuelve a buscar."
     }
 
     onDispose {
@@ -280,6 +280,17 @@ fun ControllerModeScreen(
     } else {
       discoveredServers.clear()
       nsdHelper.discoverServices()
+      // Algunos routers tardan en anunciar mDNS. Reintentar solo si no hay
+      // resultados, sin obligar al usuario a pulsar actualizar continuamente.
+      while (true) {
+        delay(9000)
+        if (discoveredServers.isEmpty()) {
+          discoveryMessage = "Buscando de nuevo. Comprueba que ambos teléfonos usen la misma red Wi-Fi."
+          nsdHelper.stopDiscovery()
+          delay(250)
+          nsdHelper.discoverServices()
+        }
+      }
     }
   }
 
