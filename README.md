@@ -2,9 +2,19 @@
 
 Mel permite usar un teléfono en el trípode como cámara y un segundo Android como controlador, **sin internet**. Deriva del proyecto [RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo licencia GNU GPL-3.0.
 
+## Interfaz de cámara
+
+- Un mismo tema de alto contraste para pantallas, campos y diálogos.
+- PIN, IP y puerto en el modo cámara solo al activar el servicio; ayuda disponible bajo demanda.
+- Selector remoto desplazable, acceso manual por IP plegable y estados de conexión concisos.
+- Visor con panel de captura compacto; zoom continuo y exposición se despliegan al tocar sus indicadores.
+- Galería adaptativa con filtros, miniaturas y estados de descarga.
+
+Inspiración de diseño: [Jetpack Compose Samples](https://github.com/android/compose-samples) (Jetcaster, Jetsnack y Reply) y [Now in Android](https://github.com/android/nowinandroid). La interfaz de Mel se implementa con componentes propios, sin copiar recursos de terceros ni añadir dependencias.
+
 ## Funciones incluidas
 
-- Pantalla inicial sencilla con **dos opciones centradas**: Usar como cámara y Controlar cámara.
+- Pantalla inicial con **dos acciones visuales**: Usar como cámara y Controlar cámara, accesibles sin leer instrucciones largas.
 - Controles que respetan las barras nativas de navegación y el teclado de Android; el obturador no tapa la selección de cámaras ni el acceso manual.
 - Descubrimiento mDNS mejorado: bloqueo multicast durante la búsqueda, resoluciones de servicio serializadas, preferencia IPv4 y nueva búsqueda si no aparecen cámaras. Se mantiene la conexión manual por **IP y puerto** como alternativa.
 - Autorización por PIN temporal de 6 dígitos, tokens independientes para cada teléfono controlador, bloqueo temporal tras múltiples intentos incorrectos y opción **Olvidar controladores vinculados** en el teléfono cámara.

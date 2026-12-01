@@ -6,6 +6,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -14,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,13 +30,14 @@ import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.net.ControllerConnection
 import com.jcmr5720.mel.net.GalleryFile
 import com.jcmr5720.mel.ui.components.InstructionsDialog
-import com.jcmr5720.mel.ui.main.DarkBg
-import com.jcmr5720.mel.ui.main.GlassBg
-import com.jcmr5720.mel.ui.main.GlassBorder
-import com.jcmr5720.mel.ui.main.NeonCyan
-import com.jcmr5720.mel.ui.main.NeonPurple
-import com.jcmr5720.mel.ui.main.TextPrimary
-import com.jcmr5720.mel.ui.main.TextSecondary
+import com.jcmr5720.mel.ui.components.MelHeader
+import com.jcmr5720.mel.theme.DarkBg
+import com.jcmr5720.mel.theme.GlassBg
+import com.jcmr5720.mel.theme.GlassBorder
+import com.jcmr5720.mel.theme.NeonCyan
+import com.jcmr5720.mel.theme.NeonPurple
+import com.jcmr5720.mel.theme.TextPrimary
+import com.jcmr5720.mel.theme.TextSecondary
 
 @Composable
 fun GalleryScreen(
@@ -99,85 +101,35 @@ fun GalleryScreen(
             .background(DarkBg)
             .padding(16.dp)
     ) {
-        // Toolbar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 24.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = handleBack) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Volver",
-                        tint = TextPrimary
-                    )
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Column {
-                    Text(
-                        text = "Galería",
-                        color = TextPrimary,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Fotos y videos de la cámara",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
+        MelHeader("Galería", handleBack) {
+            IconButton(onClick = { showInstructions = true }) {
+                Icon(Icons.Default.Info, contentDescription = "Ayuda", tint = TextSecondary)
             }
-
             IconButton(
                 onClick = { requestedThumbnails.clear(); controllerConnection.sendCommand("GET_GALLERY") },
                 enabled = !isDownloading
             ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Actualizar",
-                    tint = if (isDownloading) TextSecondary else NeonCyan
-                )
+                Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = NeonCyan)
             }
         }
 
-        // Tabs
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.Transparent,
-            contentColor = NeonCyan,
-            divider = {},
-            indicator = { tabPositions ->
-                if (selectedTab < tabPositions.size) {
-                    TabRowDefaults.SecondaryIndicator(
-                        Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
-                        color = NeonCyan
-                    )
-                }
-            },
-            modifier = Modifier.padding(vertical = 12.dp)
+        // Compact filters leave more vertical space for thumbnails.
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val tabs = listOf("Todo", "Fotos", "Videos")
             tabs.forEachIndexed { index, title ->
-                Tab(
+                FilterChip(
                     selected = selectedTab == index,
                     onClick = { selectedTab = index },
-                    text = {
-                        Text(
-                            text = title,
-                            fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Normal,
-                            fontSize = 14.sp
-                        )
-                    },
-                    selectedContentColor = NeonCyan,
-                    unselectedContentColor = TextSecondary
+                    label = { Text(title, maxLines = 1) },
+                    modifier = Modifier.widthIn(min = 80.dp)
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(8.dp))
+        Text("${filteredFiles.size} archivos", style = MaterialTheme.typography.labelMedium,
+            color = TextSecondary, modifier = Modifier.padding(bottom = 10.dp))
 
         // Files Grid
         if (filteredFiles.isEmpty()) {
@@ -193,13 +145,13 @@ fun GalleryScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.PhotoLibrary,
-                        contentDescription = "No Media",
+                        contentDescription = null,
                         tint = GlassBorder,
                         modifier = Modifier.size(64.dp)
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Aún no hay fotos ni videos",
+                        text = "Sin archivos",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -208,7 +160,7 @@ fun GalleryScreen(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Fixed(3),
+                columns = GridCells.Adaptive(minSize = 100.dp),
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -216,7 +168,7 @@ fun GalleryScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(filteredFiles) { file ->
+                items(filteredFiles, key = { it.name }) { file ->
                     val isCurrentDownloading = downloadingFileName == file.name && isDownloading
                     val isCurrentDownloaded = downloadedFiles.contains(file.name)
                     val isVideo = file.mime.startsWith("video/")
@@ -250,20 +202,25 @@ fun GalleryScreen(
                         } else {
                             Icon(
                                 imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
-                                contentDescription = "Miniatura pendiente",
+                                contentDescription = if (isVideo) "Video: ${file.name}" else "Foto: ${file.name}",
                                 tint = if (isVideo) NeonPurple else NeonCyan,
                                 modifier = Modifier.align(Alignment.Center).size(36.dp)
                             )
                         }
 
-                        // Metadata caption
+                        // Only file size and media type are visible over the thumbnail.
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .background(Color.Black.copy(alpha = 0.55f))
-                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                                .padding(horizontal = 6.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
+                                contentDescription = if (isVideo) "Video" else "Foto",
+                                tint = Color.White, modifier = Modifier.size(14.dp))
                             Text(
                                 text = formatFileSize(file.size),
                                 color = TextSecondary,
@@ -294,7 +251,7 @@ fun GalleryScreen(
                                 isCurrentDownloaded -> {
                                     Icon(
                                         imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Downloaded",
+                                        contentDescription = "Descargado",
                                         tint = Color(0xFF00C853),
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -302,7 +259,7 @@ fun GalleryScreen(
                                 else -> {
                                     Icon(
                                         imageVector = Icons.Default.Download,
-                                        contentDescription = "Download File",
+                                        contentDescription = "Descargar archivo",
                                         tint = TextPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -319,12 +276,10 @@ fun GalleryScreen(
         InstructionsDialog(
             title = "Galería de Mel",
             instructions = listOf(
-                "Viewfinder streaming is paused to optimize file download transfer rates.",
-                "Browse through all photos and videos captured on the remote camera server.",
-                "Tap any tile to save that file directly to your device's local Downloads folder.",
-                "Downloaded files display a green checkmark indicating successful local transfer."
+                "Toca una miniatura para guardar el archivo en Descargas.",
+                "El visto verde confirma la descarga.",
+                "El visor se reanuda al volver."
             ),
-            prefKey = "never_show_gallery_instructions",
             onDismiss = { showInstructions = false }
         )
     }
@@ -333,6 +288,6 @@ fun GalleryScreen(
 fun formatFileSize(size: Long): String {
     if (size <= 0) return "0 B"
     val units = arrayOf("B", "KB", "MB", "GB")
-    val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt()
+    val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
     return String.format("%.1f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
