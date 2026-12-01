@@ -1,4 +1,10 @@
-# MEL — Cámara remota para Android
+# MEL — Cámara remota para Android / Remote Camera
+
+[![Android build](https://github.com/Jcmr5720/mel/actions/workflows/android.yml/badge.svg)](https://github.com/Jcmr5720/mel/actions/workflows/android.yml) [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) [![Releases](https://img.shields.io/github/v/release/Jcmr5720/mel?include_prereleases)](https://github.com/Jcmr5720/mel/releases)
+
+**English:** MEL is an open-source remote camera app: turn a spare Android phone into a private Wi-Fi camera and control it from another Android. Live preview, photos, video, gallery and encrypted local connections — no cloud required.
+
+[Releases / Versiones](https://github.com/Jcmr5720/mel/releases) · [Security](SECURITY.md) · [Contribute](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
 
 **Dos teléfonos. Una conexión Wi-Fi privada. Control completo a distancia.** Usa un Android como cámara en el trípode y otro como visor y control remoto, sin necesidad de internet.
 
@@ -20,7 +26,7 @@ También incluye cambio de lente, flash/linterna, rotación del visor, reconexi�
 ## Uso en tres pasos
 
 1. **Cámara:** instala MEL en dos dispositivos Android 10 o posteriores. Conéctalos a la misma Wi-Fi privada o a un hotspot. En el primero, selecciona **Cámara**, concede los permisos y activa el servicio.
-2. **Vinculación:** en el segundo, abre **Control remoto**, escribe el PIN que muestra la cámara y selecciona el dispositivo. Si no aparece, toca **Conectar por IP** e introduce la IP y el puerto que muestra el primer teléfono. El PIN solo se necesita para la vinculación inicial.
+2. **Vinculación:** en el segundo, abre **Control remoto**, escribe el PIN y la huella TLS de 32 caracteres que aparecen en la pantalla física de la cámara; selecciona el dispositivo. Si no aparece, toca **Conectar por IP** e introduce la IP y el puerto que muestra el primer teléfono. El PIN y la huella solo se necesitan para la vinculación inicial. No obtengas la huella desde la red ni de un tercero.
 3. **Captura:** usa el visor, toca la imagen para enfocar y ajusta los controles. Cambia entre foto y video y abre la galería desde el icono inferior. Para finalizar, desconecta el controlador y detén el servicio.
 
 ## Galería y archivos
@@ -44,6 +50,7 @@ app/src/main/java/com/jcmr5720/mel/
 ├── net/
 │   ├── controller/      # Sesión, conexión y estados remotos
 │   ├── protocol/        # Lectura/escritura de fotogramas y archivos
+│   ├── security/        # TLS, identidad y protección de tokens
 │   └── ...              # mDNS, vinculación, autorización y reconexión
 ├── notification/        # Notificaciones y mosaico Android
 ├── service/             # Coordinación del servicio y telemetría
@@ -63,8 +70,8 @@ docs/images/             # Ilustraciones SVG originales del README
 
 ### Contrato de comunicación
 
-- TCP en puerto dinámico, anunciado mediante mDNS (`_melcamera._tcp`).
-- Autorización por PIN o token persistente; límite de intentos por dirección.
+- TLS 1.2/1.3 en puerto dinámico, anunciado mediante mDNS (`_melcamera-v2._tcp`).
+- Huella SHA-256 (128 bits) comprobada fuera de banda antes de enviar el PIN o token; autorización por PIN y tokens aleatorios. La cámara conserva solo su hash; el controlador los cifra con AndroidKeyStore.
 - Fotogramas y mensajes delimitados por cabeceras y longitud en bytes. Los archivos se transmiten en un bloque binario de longitud conocida.
 - Cola de comandos por sesión, validaciones de tamaño y nombre, cancelación cuando se pierde la conexión.
 - JPEG de vista previa RGB_565 y codificación limitada a 24 FPS; fotos y videos se conservan en su calidad original.
@@ -83,7 +90,8 @@ Las pruebas cubren autorización, reconexión, controles de cámara, conversión
 
 ## Seguridad y limitaciones
 
-- **El tráfico TCP/MJPEG y las credenciales no están cifrados.** Usar únicamente una red privada y de confianza; hace falta TLS o cifrado autenticado equivalente antes de una distribución amplia.
+- **Desde 1.4.0:** el visor, las credenciales, los comandos y las descargas viajan por TLS; la identidad se verifica mediante la huella física del dispositivo. No hay alternativa sin cifrado. Usa una LAN de confianza; el descubrimiento mDNS no es secreto.
+- Actualiza ambos dispositivos y vincúlalos de nuevo. Las versiones 1.3 y anteriores no cifraban la comunicación; no son compatibles con la nueva conexión. No descargues artefactos históricos como versiones oficiales.
 - Un controlador autorizado activo por cámara. La autorización fallida no debe desplazar al controlador existente.
 - El PIN se renueva al iniciar el servicio. **Olvidar controladores vinculados** revoca las autorizaciones.
 - Los lentes, enfoque, exposición, calidad de video, audio y rendimiento dependen del hardware y sus permisos.
@@ -91,7 +99,7 @@ Las pruebas cubren autorización, reconexión, controles de cámara, conversión
 
 ## Distribución y firma
 
-Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. Consulta [FIRMA.md](FIRMA.md) para configurar los secretos de firma; nunca incluyas la clave privada en el repositorio. Sin los secretos, el workflow de release produce una APK sin firmar. No es instalable hasta firmarla. Para actualizar sin desinstalar se requiere la misma firma y un número de versión superior.
+Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. Consulta [FIRMA.md](FIRMA.md) para configurar los secretos de firma; nunca incluyas la clave privada en el repositorio. La compilación no recibe claves; la firma ocurre en un runner separado. Sin los secretos, el workflow produce una APK sin firmar, no instalable hasta firmarla. Una versión oficial solo se publica manualmente cuando la firma ha sido verificada. Para actualizar sin desinstalar se requiere la misma firma y un número de versión superior.
 
 ## Créditos y licencia
 

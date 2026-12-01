@@ -25,3 +25,17 @@ keystore.properties
 signing.properties
 *.env
 .env*
+
+# Other secret formats and local build outputs
+*.key
+*.pkcs12
+*.mobileprovision
+*.ipa
+*.apk
+*.aab
+*.idsig
+credentials.json
+service-account*.json
+secrets.properties
+signing/
+release/

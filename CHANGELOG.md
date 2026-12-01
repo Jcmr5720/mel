@@ -1,0 +1,17 @@
+# Changelog
+
+## 1.4.0
+
+- Mandatory encrypted TLS 1.2/1.3 transport and out-of-band camera identity verification.
+- Non-exportable device identity, encrypted controller tokens and hashed camera tokens.
+- Old pairings invalidated; both devices must upgrade and pair again.
+- Structured modules for CameraX, networking, gallery and UI inherited from the 1.3 refactor.
+- Regression tests for certificate fingerprints and device-level TLS/keystore tests.
+- Isolated release signing runner, checksums, verified release option and pinned CI actions.
+- Open-source contributor documentation and vulnerability reporting policy.
+
+## 1.3
+
+- Compact interface, remote viewfinder, exposure, focus, timer and media previews.
+- Connection recovery, modular Kotlin/Compose implementation and safer file transfers.
+- Legacy plaintext transport; upgrade to 1.4.0 for secure connections.

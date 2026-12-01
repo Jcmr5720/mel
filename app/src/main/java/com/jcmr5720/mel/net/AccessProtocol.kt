@@ -51,6 +51,7 @@ class AuthRateLimiter(
 
     @Synchronized
     fun recordFailure(address: String, nowMs: Long): Boolean {
+        entries.entries.removeAll { nowMs - it.value.firstAt >= windowMs }
         if (isBlocked(address, nowMs)) return true
         val value = entries[address]
         val next = if (value == null) FailureState(nowMs, 1)

@@ -14,12 +14,12 @@ internal fun validIpv4(ip: String): Boolean = ip.split('.').let { parts ->
 }
 
 @Composable
-internal fun ManualConnection(pin: String, isPaired: (String) -> Boolean, onConnect: (DiscoveredCamera) -> Unit) {
+internal fun ManualConnection(validPairing: Boolean, isPaired: (String) -> Boolean, onConnect: (DiscoveredCamera) -> Unit) {
     var ip by rememberSaveable { mutableStateOf("") }
     var port by rememberSaveable { mutableStateOf("") }
     val name = "Mel manual ($ip)"
     val number = port.toIntOrNull()
-    val enabled = validIpv4(ip) && number != null && number in 1..65535 && (pin.length == 6 || isPaired(name))
+    val enabled = validIpv4(ip) && number != null && number in 1..65535 && (validPairing || isPaired(name))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(ip, { ip = it.filter { c -> c.isDigit() || c == '.' }.take(15) },

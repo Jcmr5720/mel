@@ -21,6 +21,7 @@ import com.jcmr5720.mel.net.NsdHelper
 import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.net.ReconnectPolicy
 import com.jcmr5720.mel.net.controller.ControllerConnection
+import com.jcmr5720.mel.net.security.CertificatePin
 import com.jcmr5720.mel.theme.*
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.components.MelHeader
@@ -41,6 +42,8 @@ internal fun CameraPicker(
     var selected by remember { mutableStateOf<DiscoveredCamera?>(null) }
     var message by remember { mutableStateOf("Buscando cámaras…") }
     var pin by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf("") }
+    val validPairing = pin.matches(Regex("[0-9]{6}")) && CertificatePin.normalize(fingerprint) != null
     var manual by remember { mutableStateOf(false) }
     var retries by remember { mutableIntStateOf(0) }
     var help by remember { mutableStateOf(false) }
@@ -98,7 +101,7 @@ internal fun CameraPicker(
         // Retry an established pairing on a manual choice, with the same bounded policy.
         retries = 0
         selected = target
-        connection.connect(target.name, target.ip, target.port, pin)
+        connection.connect(target.name, target.ip, target.port, pin, fingerprint)
     }
 
     Column(modifier.fillMaxSize().background(DarkBg).padding(horizontal = 16.dp)) {
@@ -139,6 +142,12 @@ internal fun CameraPicker(
                             leadingIcon = { Icon(Icons.Default.Lock, null) },
                             singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                             modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(fingerprint, { fingerprint = it.filter { c -> c.isWhitespace() || c == '-' || c.uppercaseChar() in "0123456789ABCDEF" }.take(42) },
+                            label = { Text("Huella segura (32 caracteres)") },
+                            supportingText = { Text("Cópiala de la pantalla de la cámara.") },
+                            leadingIcon = { Icon(Icons.Default.VerifiedUser, null) },
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.fillMaxWidth())
                     }
                 }
                 if (cameras.isEmpty()) {
@@ -155,7 +164,7 @@ internal fun CameraPicker(
                 }
                 items(cameras, key = { it.name }) { camera ->
                     val paired = PairingStore.tokenFor(context, camera.name) != null
-                    CameraRow(camera, paired, pin.length == 6 || paired) { connect(camera) }
+                    CameraRow(camera, paired, validPairing || paired) { connect(camera) }
                 }
                 item {
                     OutlinedButton(onClick = { manual = !manual }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, GlassBorder)) {
@@ -166,7 +175,7 @@ internal fun CameraPicker(
                     }
                 }
                 if (manual) item {
-                    ManualConnection(pin = pin, isPaired = { PairingStore.tokenFor(context, it) != null }, onConnect = connect)
+                    ManualConnection(validPairing = validPairing, isPaired = { PairingStore.tokenFor(context, it) != null }, onConnect = connect)
                 }
             }
         }
@@ -174,7 +183,7 @@ internal fun CameraPicker(
 
     if (help) InstructionsDialog("Guía de control remoto", listOf(
         "Conecta ambos teléfonos a la misma Wi-Fi.",
-        "Introduce el PIN mostrado en la cámara.",
+        "Introduce el PIN y la huella TLS que muestra físicamente la cámara.",
         "Si no aparece, usa su IP y puerto."
     )) { help = false }
 }

@@ -33,6 +33,7 @@ fun CameraModeScreen(
     var confirmRevoke by remember { mutableStateOf(false) }
     val isRunning by CameraService.isRunning.collectAsState()
     val pin by CameraService.pairingCode.collectAsState()
+    val fingerprint by CameraService.cameraFingerprint.collectAsState()
     val port by CameraService.serverPort.collectAsState()
     val clientConnected by CameraService.clientConnected.collectAsState()
     val clientIp by CameraService.clientIp.collectAsState()
@@ -81,6 +82,10 @@ fun CameraModeScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(pin, color = NeonCyan, fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Huella de cámara · TLS", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                    Text(if (fingerprint.isBlank()) "Preparando conexión segura…" else fingerprint.chunked(4).joinToString(" "),
+                        style = MaterialTheme.typography.bodyMedium, color = NeonCyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                     HorizontalDivider(Modifier.padding(vertical = 14.dp), color = GlassBorder)
                     InfoRow("IP", getIPAddress(true))
                     Spacer(Modifier.height(8.dp))
@@ -148,7 +153,7 @@ fun CameraModeScreen(
             instructions = listOf(
                 "Conecta ambos a la misma red Wi-Fi.",
                 "Activa la cámara en este teléfono.",
-                "En el otro, abre Controlar cámara e introduce el PIN.",
+                "En el otro, abre Control remoto e introduce el PIN y la huella que muestra esta pantalla.",
                 "Si no aparece, conecta con la IP y el puerto."
             ),
             onDismiss = { showInstructions = false }

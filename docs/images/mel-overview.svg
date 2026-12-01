@@ -13,7 +13,7 @@
 <circle cx="41" cy="105" r="6" fill="#77e3cc"/><text x="56" y="111" font-size="17" font-weight="600">Servidor activo</text><text x="34" y="141" font-size="13" fill="#b4c0c8">Esperando controlador</text>
 <rect x="18" y="182" width="264" height="144" rx="18" fill="#1a2128" stroke="#36434c"/>
 <text x="34" y="208" font-size="13" fill="#b4c0c8">PIN temporal</text><text x="34" y="251" font-size="34" font-weight="700" fill="#77e3cc" letter-spacing="4">482 615</text>
-<text x="34" y="283" font-size="14" fill="#b4c0c8">IP   192.168.1.20</text><text x="34" y="306" font-size="14" fill="#b4c0c8">Puerto   49382</text>
+<text x="34" y="283" font-size="12" fill="#b4c0c8">Huella TLS (ver en cámara)</text><text x="34" y="306" font-size="13" fill="#b4c0c8">192.168.1.20 : 49382</text>
 <rect x="18" y="343" width="264" height="54" rx="22" fill="#77e3cc"/><text x="150" y="376" text-anchor="middle" font-size="16" font-weight="700" fill="#10231f">Detener cámara</text>
 <text x="150" y="432" text-anchor="middle" font-size="13" fill="#b4c0c8">Olvidar controladores vinculados</text>
 <rect x="103" y="514" width="94" height="4" rx="2" fill="#52616a"/></g>
@@ -23,7 +23,7 @@
 <rect x="115" y="11" width="70" height="5" rx="3" fill="#36434c"/>
 <text x="20" y="53" font-size="17" fill="#b4c0c8">‹</text><text x="49" y="53" font-size="20" font-weight="700">Control remoto</text><text x="255" y="53" font-size="20" fill="#77e3cc">↻</text>
 <circle cx="28" cy="93" r="5" fill="#77e3cc"/><text x="43" y="99" font-size="15" fill="#b4c0c8">1 disponible</text>
-<rect x="18" y="119" width="264" height="62" rx="12" fill="#101419" stroke="#52616a"/><text x="31" y="142" font-size="12" fill="#b4c0c8">PIN de 6 dígitos</text><text x="31" y="165" font-size="18">482615</text>
+<rect x="18" y="119" width="264" height="62" rx="12" fill="#101419" stroke="#52616a"/><text x="31" y="142" font-size="12" fill="#b4c0c8">PIN + huella TLS</text><text x="31" y="165" font-size="18">482615</text>
 <rect x="18" y="195" width="264" height="85" rx="18" fill="#1a2128" stroke="#36434c"/>
 <rect x="30" y="213" width="44" height="44" rx="12" fill="#253f3e"/><rect x="40" y="226" width="24" height="16" rx="3" fill="none" stroke="#77e3cc" stroke-width="2"/><circle cx="52" cy="234" r="5" fill="none" stroke="#77e3cc" stroke-width="2"/>
 <text x="86" y="230" font-size="16" font-weight="600">MelCamera</text><text x="86" y="251" font-size="12" fill="#b4c0c8">192.168.1.20:49382</text><text x="263" y="242" font-size="22" fill="#77e3cc">›</text>
@@ -42,5 +42,5 @@
 <rect x="35" y="451" width="31" height="25" rx="4" fill="none" stroke="#b4c0c8" stroke-width="2"/><path d="M36 472l11-10 7 6 11-9" fill="none" stroke="#b4c0c8" stroke-width="2"/><circle cx="150" cy="466" r="30" fill="none" stroke="#f3f6f7" stroke-width="2"/><circle cx="150" cy="466" r="24" fill="#f3f6f7"/><text x="248" y="473" font-size="23" text-anchor="middle" fill="#b4c0c8">↺</text>
 <rect x="103" y="514" width="94" height="4" rx="2" fill="#52616a"/></g>
 <g font-size="17" font-weight="700" text-anchor="middle"><text x="230" y="701" fill="#77e3cc">01 · Activa la cámara</text><text x="600" y="701" fill="#77e3cc">02 · Vincula el controlador</text><text x="970" y="701" fill="#77e3cc">03 · Captura a distancia</text></g>
-<g font-size="14" fill="#b4c0c8" text-anchor="middle"><text x="230" y="728">PIN, IP y puerto</text><text x="600" y="728">Descubrimiento o conexión manual</text><text x="970" y="728">Zoom, enfoque, foto y video</text></g><text x="600" y="759" font-size="12" fill="#b4c0c8" text-anchor="middle">Ilustración de interfaz · valores de ejemplo · no es una captura de dispositivo</text>
+<g font-size="14" fill="#b4c0c8" text-anchor="middle"><text x="230" y="728">PIN, huella TLS, IP y puerto</text><text x="600" y="728">Descubrimiento o conexión manual</text><text x="970" y="728">Zoom, enfoque, foto y video</text></g><text x="600" y="759" font-size="12" fill="#b4c0c8" text-anchor="middle">Ilustración de interfaz · valores de ejemplo · no es una captura de dispositivo</text>
 </g></svg>
