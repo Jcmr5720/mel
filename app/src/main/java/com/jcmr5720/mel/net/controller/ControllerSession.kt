@@ -1,4 +1,4 @@
-package com.jcmr5720.mel.net
+package com.jcmr5720.mel.net.controller
 
 import android.content.Context
 

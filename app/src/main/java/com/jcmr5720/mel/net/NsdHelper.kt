@@ -20,12 +20,11 @@ class NsdHelper(context: Context) {
     private val wifiManager = app.getSystemService(Context.WIFI_SERVICE) as? WifiManager
     private val mainHandler = Handler(Looper.getMainLooper())
     private var registrationListener: NsdManager.RegistrationListener? = null
-    private var discoveryListener: NsdManager.DiscoveryListener? = null
+    @Volatile private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private val pending = ArrayDeque<NsdServiceInfo>()
     private val resolvingNames = mutableSetOf<String>()
     private var resolving = false
-    private var discoveryActive = false
 
     companion object {
         const val SERVICE_TYPE = "_melcamera._tcp"
@@ -112,25 +111,31 @@ class NsdHelper(context: Context) {
         acquireMulticast()
         val listener = object : NsdManager.DiscoveryListener {
             override fun onStartDiscoveryFailed(type: String, error: Int) {
-                dispatch { onError?.invoke("No se pudo buscar cámaras ($error)") }
-                stopDiscovery()
+                val source = this
+                dispatch {
+                    if (discoveryListener === source) {
+                        onError?.invoke("No se pudo buscar cámaras ($error)")
+                        stopDiscovery()
+                    }
+                }
             }
             override fun onStopDiscoveryFailed(type: String, error: Int) {
                 Log.w(TAG, "No se pudo detener la búsqueda ($error)")
             }
             override fun onDiscoveryStarted(type: String) {
-                discoveryActive = true
-                dispatch { onDiscoveryStarted?.invoke() }
+                val source = this
+                dispatch { if (discoveryListener === source) onDiscoveryStarted?.invoke() }
             }
             override fun onDiscoveryStopped(type: String) {
-                discoveryActive = false
-                dispatch { onDiscoveryStopped?.invoke() }
+                val source = this
+                dispatch { if (discoveryListener == null || discoveryListener === source) onDiscoveryStopped?.invoke() }
             }
             override fun onServiceFound(info: NsdServiceInfo) {
-                if (info.serviceType.contains(SERVICE_TYPE)) enqueueResolution(info)
+                if (discoveryListener === this && info.serviceType.contains(SERVICE_TYPE)) enqueueResolution(info)
             }
             override fun onServiceLost(info: NsdServiceInfo) {
-                dispatch { onServiceLost?.invoke(info.serviceName) }
+                val source = this
+                dispatch { if (discoveryListener === source) onServiceLost?.invoke(info.serviceName) }
             }
         }
         discoveryListener = listener
@@ -151,7 +156,6 @@ class NsdHelper(context: Context) {
             resolvingNames.clear()
         }
         try { nsdManager.stopServiceDiscovery(listener) } catch (_: Exception) {}
-        discoveryActive = false
         if (registrationListener == null) releaseMulticast()
     }
 
@@ -164,6 +168,7 @@ class NsdHelper(context: Context) {
     }
 
     private fun resolveNext() {
+        val source = discoveryListener ?: return
         val next: NsdServiceInfo = synchronized(pending) {
             if (resolving || pending.isEmpty() || discoveryListener == null) return
             resolving = true
@@ -172,7 +177,7 @@ class NsdHelper(context: Context) {
         fun finished() {
             synchronized(pending) {
                 resolving = false
-                resolvingNames.remove(next.serviceName)
+                if (discoveryListener === source) resolvingNames.remove(next.serviceName)
             }
             resolveNext()
         }
@@ -192,8 +197,8 @@ class NsdHelper(context: Context) {
                     info.host
                 }
                 val ip = host?.hostAddress
-                if (discoveryListener != null && ip != null && info.port in 1..65535) {
-                    dispatch { onServiceResolved?.invoke(info.serviceName, ip, info.port) }
+                if (discoveryListener === source && ip != null && info.port in 1..65535) {
+                    dispatch { if (discoveryListener === source) onServiceResolved?.invoke(info.serviceName, ip, info.port) }
                 }
                 finished()
             }
