@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="780" viewBox="0 0 1200 780" role="img" aria-labelledby="title desc">
+<title id="title">MEL — tres etapas de control remoto</title><desc id="desc">Ilustración original de las pantallas cámara, conexión y visor, con instrucciones breves bajo cada teléfono.</desc>
+<defs><linearGradient id="scene" x2="0" y2="1"><stop stop-color="#376c7d"/><stop offset="1" stop-color="#adcbb9"/></linearGradient><linearGradient id="bg" x2="1" y2="1"><stop stop-color="#11191e"/><stop offset="1" stop-color="#202d35"/></linearGradient></defs>
+<rect width="1200" height="780" rx="30" fill="url(#bg)"/>
+<g font-family="system-ui,sans-serif" fill="#f3f6f7">
+<text x="50" y="59" font-size="32" font-weight="700">MEL <tspan fill="#77e3cc">/</tspan> Cámara remota</text><text x="50" y="91" font-size="17" fill="#b4c0c8">Dos Android. Una red privada. Todo el control en tu mano.</text>
+<!-- camera -->
+<g transform="translate(80 131)">
+<rect width="300" height="532" rx="31" fill="#101419" stroke="#52616a" stroke-width="2"/>
+<rect x="115" y="11" width="70" height="5" rx="3" fill="#36434c"/>
+<text x="20" y="53" font-size="17" fill="#b4c0c8">‹</text><text x="50" y="53" font-size="21" font-weight="700">Cámara</text><text x="267" y="53" font-size="18" fill="#b4c0c8">ⓘ</text>
+<rect x="18" y="78" width="264" height="90" rx="18" fill="#1a2128" stroke="#36434c"/>
+<circle cx="41" cy="105" r="6" fill="#77e3cc"/><text x="56" y="111" font-size="17" font-weight="600">Servidor activo</text><text x="34" y="141" font-size="13" fill="#b4c0c8">Esperando controlador</text>
+<rect x="18" y="182" width="264" height="144" rx="18" fill="#1a2128" stroke="#36434c"/>
+<text x="34" y="208" font-size="13" fill="#b4c0c8">PIN temporal</text><text x="34" y="251" font-size="34" font-weight="700" fill="#77e3cc" letter-spacing="4">482 615</text>
+<text x="34" y="283" font-size="14" fill="#b4c0c8">IP   192.168.1.20</text><text x="34" y="306" font-size="14" fill="#b4c0c8">Puerto   49382</text>
+<rect x="18" y="343" width="264" height="54" rx="22" fill="#77e3cc"/><text x="150" y="376" text-anchor="middle" font-size="16" font-weight="700" fill="#10231f">Detener cámara</text>
+<text x="150" y="432" text-anchor="middle" font-size="13" fill="#b4c0c8">Olvidar controladores vinculados</text>
+<rect x="103" y="514" width="94" height="4" rx="2" fill="#52616a"/></g>
+<!-- discovery -->
+<g transform="translate(450 131)">
+<rect width="300" height="532" rx="31" fill="#101419" stroke="#52616a" stroke-width="2"/>
+<rect x="115" y="11" width="70" height="5" rx="3" fill="#36434c"/>
+<text x="20" y="53" font-size="17" fill="#b4c0c8">‹</text><text x="49" y="53" font-size="20" font-weight="700">Control remoto</text><text x="255" y="53" font-size="20" fill="#77e3cc">↻</text>
+<circle cx="28" cy="93" r="5" fill="#77e3cc"/><text x="43" y="99" font-size="15" fill="#b4c0c8">1 disponible</text>
+<rect x="18" y="119" width="264" height="62" rx="12" fill="#101419" stroke="#52616a"/><text x="31" y="142" font-size="12" fill="#b4c0c8">PIN de 6 dígitos</text><text x="31" y="165" font-size="18">482615</text>
+<rect x="18" y="195" width="264" height="85" rx="18" fill="#1a2128" stroke="#36434c"/>
+<rect x="30" y="213" width="44" height="44" rx="12" fill="#253f3e"/><rect x="40" y="226" width="24" height="16" rx="3" fill="none" stroke="#77e3cc" stroke-width="2"/><circle cx="52" cy="234" r="5" fill="none" stroke="#77e3cc" stroke-width="2"/>
+<text x="86" y="230" font-size="16" font-weight="600">MelCamera</text><text x="86" y="251" font-size="12" fill="#b4c0c8">192.168.1.20:49382</text><text x="263" y="242" font-size="22" fill="#77e3cc">›</text>
+<rect x="18" y="296" width="264" height="45" rx="22" fill="none" stroke="#36434c"/><text x="150" y="324" text-anchor="middle" font-size="14" fill="#77e3cc">Conectar por IP  ⌄</text>
+<rect x="103" y="514" width="94" height="4" rx="2" fill="#52616a"/></g>
+<!-- viewfinder -->
+<g transform="translate(820 131)">
+<rect width="300" height="532" rx="31" fill="#101419" stroke="#52616a" stroke-width="2"/>
+<rect x="115" y="11" width="70" height="5" rx="3" fill="#36434c"/>
+<text x="20" y="55" font-size="20">‹</text><rect x="148" y="35" width="72" height="28" rx="14" fill="#1a2128"/><text x="184" y="53" font-size="12" text-anchor="middle" fill="#77e3cc">32 GB</text><rect x="227" y="35" width="57" height="28" rx="14" fill="#1a2128"/><text x="255" y="53" font-size="12" text-anchor="middle" fill="#77e3cc">87%</text>
+<svg x="12" y="83" width="276" height="230" viewBox="0 0 276 230"><rect width="276" height="230" rx="9" fill="url(#scene)"/><circle cx="211" cy="48" r="25" fill="#f1ddaa"/><path d="M0 127L72 42 161 130 226 68 276 115V230H0Z" fill="#446b67"/><path d="M0 168L80 108 148 170 276 107V230H0Z" fill="#2b4d4c"/><path d="M0 194Q76 174 151 202T276 185V230H0Z" fill="#728d71"/><rect x="116" y="82" width="44" height="44" rx="4" fill="none" stroke="#77e3cc" stroke-width="2"/></svg>
+<rect x="12" y="328" width="276" height="174" rx="22" fill="#101419" stroke="#36434c"/>
+<g font-size="13" text-anchor="middle" fill="#b4c0c8"><text x="49" y="352">◷ 0s</text><text x="120" y="352">EV 0</text><text x="192" y="352">↻</text><text x="253" y="352">ϟ</text></g>
+<rect x="67" y="364" width="166" height="29" rx="15" fill="#1a2128"/><g font-size="13" text-anchor="middle"><text x="91" y="383">0.5×</text><circle cx="150" cy="378" r="15" fill="#77e3cc"/><text x="150" y="383" fill="#10231f" font-weight="700">1×</text><text x="205" y="383">2×</text></g>
+<rect x="84" y="402" width="132" height="31" rx="15" fill="#1a2128"/><text x="116" y="422" font-size="12" text-anchor="middle" fill="#77e3cc" font-weight="700">FOTO</text><text x="184" y="422" font-size="12" text-anchor="middle" fill="#b4c0c8">VIDEO</text>
+<rect x="35" y="451" width="31" height="25" rx="4" fill="none" stroke="#b4c0c8" stroke-width="2"/><path d="M36 472l11-10 7 6 11-9" fill="none" stroke="#b4c0c8" stroke-width="2"/><circle cx="150" cy="466" r="30" fill="none" stroke="#f3f6f7" stroke-width="2"/><circle cx="150" cy="466" r="24" fill="#f3f6f7"/><text x="248" y="473" font-size="23" text-anchor="middle" fill="#b4c0c8">↺</text>
+<rect x="103" y="514" width="94" height="4" rx="2" fill="#52616a"/></g>
+<g font-size="17" font-weight="700" text-anchor="middle"><text x="230" y="701" fill="#77e3cc">01 · Activa la cámara</text><text x="600" y="701" fill="#77e3cc">02 · Vincula el controlador</text><text x="970" y="701" fill="#77e3cc">03 · Captura a distancia</text></g>
+<g font-size="14" fill="#b4c0c8" text-anchor="middle"><text x="230" y="728">PIN, IP y puerto</text><text x="600" y="728">Descubrimiento o conexión manual</text><text x="970" y="728">Zoom, enfoque, foto y video</text></g><text x="600" y="759" font-size="12" fill="#b4c0c8" text-anchor="middle">Ilustración de interfaz · valores de ejemplo · no es una captura de dispositivo</text>
+</g></svg>

@@ -1,74 +1,98 @@
-# Mel 1.3 — cámara remota para Android
+# MEL — Cámara remota para Android
 
-Mel permite usar un teléfono en el trípode como cámara y un segundo Android como controlador, **sin internet**. Deriva del proyecto [RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo licencia GNU GPL-3.0.
+**Dos teléfonos. Una conexión Wi-Fi privada. Control completo a distancia.** Usa un Android como cámara en el trípode y otro como visor y control remoto, sin necesidad de internet.
 
-## Interfaz de cámara
+![Flujo visual de MEL: cámara, conexión y visor](docs/images/mel-overview.svg)
 
-- Un mismo tema de alto contraste para pantallas, campos y diálogos.
-- PIN, IP y puerto en el modo cámara solo al activar el servicio; ayuda disponible bajo demanda.
-- Selector remoto desplazable, acceso manual por IP plegable y estados de conexión concisos.
-- Visor con panel de captura compacto; zoom continuo y exposición se despliegan al tocar sus indicadores.
-- Galería adaptativa con filtros, miniaturas y estados de descarga.
+> Las imágenes son ilustraciones originales de la interfaz y su funcionamiento, no capturas de un dispositivo físico. Los datos de conexión son ejemplos.
 
-Inspiración de diseño: [Jetpack Compose Samples](https://github.com/android/compose-samples) (Jetcaster, Jetsnack y Reply) y [Now in Android](https://github.com/android/nowinandroid). La interfaz de Mel se implementa con componentes propios, sin copiar recursos de terceros ni añadir dependencias.
+## Qué puedes hacer
 
-## Funciones incluidas
+| Cámara | Control remoto |
+| --- | --- |
+| 📷 Fotos de máxima calidad disponible | 👁️ Visor MJPEG en directo |
+| 🎬 Video con audio opcional | 🔍 Zoom, enfoque táctil y exposición |
+| 🔐 PIN de seis dígitos y vinculación | ⏱️ Temporizador de 0, 3, 5 o 10 s |
+| 🔋 Batería y espacio disponible | 📁 Galería, miniaturas y descarga de originales |
 
-- Pantalla inicial con **dos acciones visuales**: Usar como cámara y Controlar cámara, accesibles sin leer instrucciones largas.
-- Controles que respetan las barras nativas de navegación y el teclado de Android; el obturador no tapa la selección de cámaras ni el acceso manual.
-- Descubrimiento mDNS mejorado: bloqueo multicast durante la búsqueda, resoluciones de servicio serializadas, preferencia IPv4 y nueva búsqueda si no aparecen cámaras. Se mantiene la conexión manual por **IP y puerto** como alternativa.
-- Autorización por PIN temporal de 6 dígitos, tokens independientes para cada teléfono controlador, bloqueo temporal tras múltiples intentos incorrectos y opción **Olvidar controladores vinculados** en el teléfono cámara.
-- Reconexión con cuatro intentos escalonados, reutilización de IP conocida y respeto al botón Desconectar.
-- Vista previa MJPEG de bajo consumo: preferencia 960×720, límite de codificación de 24 FPS, decodificación RGB_565 sin copias JPEG redundantes, controles con envío serializado, zoom fluido y cambio de lentes.
-- **Enfoque táctil** sobre la vista previa (según compatibilidad del autofocus del dispositivo).
-- **Exposición EV** con límites obtenidos de CameraX, solo en equipos compatibles.
-- **Temporizador de fotos** de 0, 3, 5 o 10 segundos y cancelación del disparo pendiente.
-- **Miniaturas reales en la galería** solicitadas cuando son visibles, para no descargar automáticamente fotos y videos completos.
-- Grabación de video con audio cuando se concede el permiso, flash/linterna, rotación del visor y telemetría de batería/espacio.
-- Galería remota y descarga de fotos/videos originales al segundo teléfono.
-- Acciones de **Conectar/Desconectar** desde las notificaciones tanto en modo cámara como controlador.
-- Mosaico opcional **Mel Cámara** en los ajustes rápidos de Android (añadirlo manualmente desde Editar controles).
-- Servidor Android en primer plano con notificación visible. El servicio no se inicia por sí solo al reiniciarse.
+También incluye cambio de lente, flash/linterna, rotación del visor, reconexión, notificaciones y un mosaico opcional **Mel Cámara** en los ajustes rápidos.
 
-## Cómo usar
+## Uso en tres pasos
 
-1. Instala Mel en **dos Android 10 o superiores**.
-2. Conecta los teléfonos a una misma Wi-Fi privada, o activa el punto de acceso de uno de ellos.
-3. En el teléfono del trípode selecciona **Cámara**, concede permisos y activa el servidor.
-4. Observa el **PIN de seis dígitos** que aparece en la pantalla de la cámara.
-5. En el segundo dispositivo abre **Controlar cámara**, introduce el PIN **solo la primera vez** y selecciona el servidor detectado. Mel recordará esa cámara para futuras conexiones.
-6. Si no encuentra la cámara, Mel volverá a buscar. También puedes tocar **¿No aparece? Conectar por IP** e introducir los valores mostrados en la pantalla del teléfono cámara.
-7. Utiliza el visor para enfocar con un toque, ajustar EV, elegir 0/3/5/10 segundos de temporizador, tomar fotos, cambiar zoom, grabar videos y consultar miniaturas en la galería.
+1. **Cámara:** instala MEL en dos dispositivos Android 10 o posteriores. Conéctalos a la misma Wi-Fi privada o a un hotspot. En el primero, selecciona **Cámara**, concede los permisos y activa el servicio.
+2. **Vinculación:** en el segundo, abre **Control remoto**, escribe el PIN que muestra la cámara y selecciona el dispositivo. Si no aparece, toca **Conectar por IP** e introduce la IP y el puerto que muestra el primer teléfono. El PIN solo se necesita para la vinculación inicial.
+3. **Captura:** usa el visor, toca la imagen para enfocar y ajusta los controles. Cambia entre foto y video y abre la galería desde el icono inferior. Para finalizar, desconecta el controlador y detén el servicio.
 
-8. Desde el panel de notificaciones puedes **Desconectar** la cámara o volver a **Conectar**. Para un acceso aún más directo, añade el mosaico **Mel Cámara** desde la edición de ajustes rápidos de Android. Si Android requiere permiso de cámara, la app se abrirá para solicitarlo.
+## Galería y archivos
 
-Los originales se guardan en `DCIM/Mel` en el teléfono cámara. Las descargas se almacenan en `DCIM/Camera` en el dispositivo controlador.
+![Galería remota: filtros, miniaturas y progreso de descarga](docs/images/gallery.svg)
 
-## Seguridad y limitaciones
+Las fotos y videos originales se guardan en `DCIM/Mel` en la cámara. Al tocar una miniatura se transfiere el original a `DCIM/Camera` del controlador. Solo se confirma la descarga después de recibir todos los bytes y publicar el archivo; si falla, se elimina el archivo parcial.
 
-- Solo el teléfono cámara puede iniciar el servicio y mostrar el PIN; las funciones de visor, fotografía, control y descarga requieren autorización.
-- El código PIN se renueva al iniciar el servicio y se limitan los intentos **también entre conexiones consecutivas**. Una conexión no autorizada no desplaza al controlador existente.
-- **El transporte TCP/MJPEG y las credenciales no están cifrados**. No usar en Wi-Fi públicas ni compartidas con desconocidos. **Antes de distribuirla ampliamente, hace falta TLS o cifrado autenticado equivalente**.
-- Solo se acepta un controlador activo por teléfono cámara.
-- La disponibilidad de lentes, calidad de video y zoom depende del dispositivo.
-- Las pruebas unitarias cubren el protocolo, intentos de PIN, política de reconexión y valores de toque/temporizador/exposición. GitHub Actions ejecuta compilación y pruebas. **Aún faltan pruebas físicas con dos teléfonos** de latencia, notificaciones, recuperación de red y consumo. Los 24 FPS son un límite de codificación, no una medición real. Se mantiene MJPEG mientras no existan mediciones que justifiquen reemplazarlo por H.264.
+## Arquitectura y organización
 
-## Firma y actualizaciones
+![Diagrama de arquitectura modular, comunicación y almacenamiento](docs/images/architecture.svg)
 
-Desde Mel 1.2 las APK de distribución deben usar una **clave permanente**, no la firma temporal de depuración. El propietario dispone de su respaldo privado. La configuración de los cuatro secretos necesarios en GitHub Actions se explica en [FIRMA.md](FIRMA.md). Sin estos secretos, el workflow de release genera solamente una APK sin firmar (no instalable); no publiques ni compartas la clave privada en GitHub.
+MEL usa Kotlin, Jetpack Compose, CameraX, coroutines, StateFlow, Android MediaStore y descubrimiento mDNS. El servicio de primer plano controla el ciclo de vida de cámara y la sesión TCP; CameraX, el almacenamiento, la decodificación y las pantallas se mantienen separados.
 
-Las APK anteriores firmadas con otra clave requieren desinstalar Mel una única vez para pasar a la firma permanente. Desde entonces, las próximas APK firmadas con **esa misma clave** y número de versión superior podrán actualizar sin desinstalar.
+```text
+app/src/main/java/com/jcmr5720/mel/
+├── camera/
+│   ├── engine/          # CameraX: captura, grabación, lentes y zoom
+│   └── ...              # YUV a JPEG, enfoque y reglas de captura
+├── media/               # Consulta de originales y almacenamiento de descargas
+├── net/
+│   ├── controller/      # Sesión, conexión y estados remotos
+│   ├── protocol/        # Lectura/escritura de fotogramas y archivos
+│   └── ...              # mDNS, vinculación, autorización y reconexión
+├── notification/        # Notificaciones y mosaico Android
+├── service/             # Coordinación del servicio y telemetría
+├── theme/               # Colores y tema compartido
+└── ui/
+    ├── camera/          # Modo cámara local
+    ├── components/      # Componentes Compose reutilizables
+    ├── controller/
+    │   ├── discovery/   # Selección, búsqueda y conexión por IP
+    │   └── viewfinder/  # Vista previa y controles de captura
+    ├── gallery/         # Galería y componentes de archivo
+    └── main/            # Pantalla inicial
+
+app/src/test/            # Pruebas unitarias agrupadas por responsabilidad
+docs/images/             # Ilustraciones SVG originales del README
+```
+
+### Contrato de comunicación
+
+- TCP en puerto dinámico, anunciado mediante mDNS (`_melcamera._tcp`).
+- Autorización por PIN o token persistente; límite de intentos por dirección.
+- Fotogramas y mensajes delimitados por cabeceras y longitud en bytes. Los archivos se transmiten en un bloque binario de longitud conocida.
+- Cola de comandos por sesión, validaciones de tamaño y nombre, cancelación cuando se pierde la conexión.
+- JPEG de vista previa RGB_565 y codificación limitada a 24 FPS; fotos y videos se conservan en su calidad original.
 
 ## Compilar y probar
 
-Requisitos: Android Studio, JDK 17, Android SDK 36 y un entorno con Gradle.
+Requisitos: Android Studio, JDK 17, Android SDK 36 y Gradle Wrapper incluido.
 
 ```bash
 ./gradlew --no-daemon testDebugUnitTest assembleDebug
 ```
 
-La compilación de depuración genera `app/build/outputs/apk/debug/Mel.apk` y GitHub Actions almacena la APK como artefacto `Mel-debug` cuando el job termina correctamente.
+Salida: `app/build/outputs/apk/debug/Mel.apk`. El workflow [Android Mel](../../actions) ejecuta las pruebas y guarda el artefacto `Mel-debug`.
 
-## Licencia
+Las pruebas cubren autorización, reconexión, controles de cámara, conversión YUV, formato de archivos, protocolo ante datos fragmentados o incompletos, estado remoto, descargas y validación de IPv4.
 
-Código original: landontowers/RemoteCamera. Este proyecto conserva `LICENSE` (GNU GPL-3.0) y `NOTICE.md` con la atribución y las modificaciones.
+## Seguridad y limitaciones
+
+- **El tráfico TCP/MJPEG y las credenciales no están cifrados.** Usar únicamente una red privada y de confianza; hace falta TLS o cifrado autenticado equivalente antes de una distribución amplia.
+- Un controlador autorizado activo por cámara. La autorización fallida no debe desplazar al controlador existente.
+- El PIN se renueva al iniciar el servicio. **Olvidar controladores vinculados** revoca las autorizaciones.
+- Los lentes, enfoque, exposición, calidad de video, audio y rendimiento dependen del hardware y sus permisos.
+- El límite de 24 FPS no equivale a una medición real. Se requieren pruebas físicas con dos teléfonos para latencia, consumo, reconexión, vídeo y transferencia.
+
+## Distribución y firma
+
+Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. Consulta [FIRMA.md](FIRMA.md) para configurar los secretos de firma; nunca incluyas la clave privada en el repositorio. Sin los secretos, el workflow de release produce una APK sin firmar. No es instalable hasta firmarla. Para actualizar sin desinstalar se requiere la misma firma y un número de versión superior.
+
+## Créditos y licencia
+
+MEL deriva de [landontowers/RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo [GNU GPL-3.0](LICENSE). Atribuciones y modificaciones: [NOTICE.md](NOTICE.md). Diseño inspirado en [Jetpack Compose Samples](https://github.com/android/compose-samples) y [Now in Android](https://github.com/android/nowinandroid), con componentes propios, sin copiar recursos gráficos de terceros.

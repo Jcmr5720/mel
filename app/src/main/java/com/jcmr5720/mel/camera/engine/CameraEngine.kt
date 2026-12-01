@@ -1,0 +1,370 @@
+package com.jcmr5720.mel.camera.engine
+
+import android.Manifest
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.PackageManager
+import android.provider.MediaStore
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.camera.core.*
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.*
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import com.jcmr5720.mel.camera.CameraControls
+import com.jcmr5720.mel.camera.YuvToJpegConverter
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/** CameraX lifecycle and capture controls; all control operations run on the main thread. */
+internal class CameraEngine(
+    private val context: Context,
+    private val lifecycleOwner: LifecycleOwner,
+    private val canStream: () -> Boolean,
+    private val writeFrameToClient: (ByteArray) -> Unit,
+    private val sendFeedbackToClient: (String) -> Unit,
+    private val onMessage: (String) -> Unit,
+    private val onRecording: (Boolean) -> Unit
+) {
+    private val TAG = "CameraEngine"
+    private val cameraExecutor = Executors.newSingleThreadExecutor()
+    private var cameraProvider: ProcessCameraProvider? = null
+    private var imageAnalysis: ImageAnalysis? = null
+    private var imageCapture: ImageCapture? = null
+    private var videoCapture: VideoCapture<Recorder>? = null
+    private var camera: Camera? = null
+    private var activeRecording: Recording? = null
+    private var recordingStarted = false
+    private var stopping = false
+    private var activeCameraIndex = 0
+    private var isFlashEnabled = false
+    private var closed = false
+    private var lastFrameEncodeMs = 0L
+    val isBusy: Boolean get() = activeRecording != null
+
+    fun selectCamera(index: Int) {
+        if (isBusy || index !in (cameraProvider?.availableCameraInfos?.indices ?: IntRange.EMPTY)) return
+        if (index == activeCameraIndex) return
+        activeCameraIndex = index
+        setupCamera()
+    }
+
+    fun setZoom(value: Float) {
+        if (!value.isFinite()) return
+        val cam = camera ?: return
+        val zoom = cam.cameraInfo.zoomState.value ?: return
+        cam.cameraControl.setZoomRatio(value.coerceIn(zoom.minZoomRatio, zoom.maxZoomRatio))
+    }
+
+    fun toggleTorch() {
+        if (camera?.cameraInfo?.hasFlashUnit() != true) {
+            sendFeedbackToClient("TORCH_STATE:false")
+            return
+        }
+        isFlashEnabled = !isFlashEnabled
+        sendFeedbackToClient("TORCH_STATE:$isFlashEnabled")
+        if (isBusy) camera?.cameraControl?.enableTorch(isFlashEnabled)
+    }
+
+    fun close() {
+        closed = true
+        stopRecording()
+        cameraProvider?.unbindAll()
+        cameraExecutor.shutdown()
+    }
+
+    fun focusAt(x: Float, y: Float) {
+        val cam = camera ?: return
+        try {
+            val analysis = imageAnalysis ?: return
+            val point = SurfaceOrientedMeteringPointFactory(1f, 1f, analysis).createPoint(x, y)
+            val action = FocusMeteringAction.Builder(
+                point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE
+            ).setAutoCancelDuration(5, TimeUnit.SECONDS).build()
+            val future = cam.cameraControl.startFocusAndMetering(action)
+            future.addListener({
+                try {
+                    sendFeedbackToClient(if (future.get().isFocusSuccessful) "FOCUS:OK" else "FOCUS:UNCONFIRMED")
+                } catch (_: Exception) {
+                    sendFeedbackToClient("FOCUS:UNAVAILABLE")
+                }
+            }, ContextCompat.getMainExecutor(context))
+        } catch (e: Exception) {
+            Log.w(TAG, "Enfoque no disponible", e)
+            sendFeedbackToClient("FOCUS:UNAVAILABLE")
+        }
+    }
+
+    fun setExposure(requested: Int) {
+        val cam = camera ?: return
+        val state = cam.cameraInfo.exposureState
+        if (!state.isExposureCompensationSupported) return
+        val range = state.exposureCompensationRange
+        val index = CameraControls.safeExposure(requested, range.lower, range.upper) ?: return
+        try {
+            val future = cam.cameraControl.setExposureCompensationIndex(index)
+            future.addListener({
+                try {
+                    sendFeedbackToClient("EXPOSURE_VAL:${future.get()}")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Exposición no disponible", e)
+                }
+            }, ContextCompat.getMainExecutor(context))
+        } catch (e: Exception) {
+            Log.w(TAG, "Error ajustando exposición", e)
+        }
+    }
+
+    @OptIn(ExperimentalGetImage::class)
+    fun setupCamera() {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        cameraProviderFuture.addListener({
+            try {
+                if (closed) return@addListener
+                val provider = cameraProviderFuture.get()
+                cameraProvider = provider
+
+                val available = provider.availableCameraInfos
+                if (activeCameraIndex < 0 || activeCameraIndex >= available.size) {
+                    activeCameraIndex = 0
+                }
+                val targetInfo = available.getOrNull(activeCameraIndex)
+                val cameraSelector = if (targetInfo != null) {
+                    CameraSelector.Builder()
+                        .addCameraFilter { cameraInfos ->
+                            cameraInfos.filter { it == targetInfo }
+                        }
+                        .build()
+                } else {
+                    CameraSelector.DEFAULT_BACK_CAMERA
+                }
+
+                // 1. Viewfinder stream (low latency analysis)
+                // setTargetResolution is only a hint CameraX can ignore entirely; on some
+                // devices/hardware levels it was falling back to a square (1:1) analysis
+                // stream instead of 4:3. ResolutionSelector's AspectRatioStrategy actually
+                // constrains the aspect ratio of the stream CameraX picks.
+                val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setResolutionStrategy(
+                        androidx.camera.core.resolutionselector.ResolutionStrategy(
+                            android.util.Size(960, 720),
+                            androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
+                        )
+                    )
+                    .build()
+                imageAnalysis = ImageAnalysis.Builder()
+                    .setResolutionSelector(resolutionSelector)
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+
+                imageAnalysis!!.setAnalyzer(cameraExecutor) { imageProxy ->
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (!canStream() || now - lastFrameEncodeMs < 42L) {
+                        imageProxy.close()
+                        return@setAnalyzer
+                    }
+                    lastFrameEncodeMs = now
+                    try {
+                        // Preview optimizada: 24 fps como máximo; los originales
+                        // siguen usando ImageCapture en máxima calidad.
+                        YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)
+                            ?.let { writeFrameToClient(it) }
+                    } finally {
+                        imageProxy.close()
+                    }
+                }
+
+                // 2. High-res snapshots
+                imageCapture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .build()
+
+                // 3. Local recording engine
+                val recorder = Recorder.Builder()
+                    .setQualitySelector(QualitySelector.from(Quality.UHD, FallbackStrategy.higherQualityOrLowerThan(Quality.HIGHEST)))
+                    .build()
+                videoCapture = VideoCapture.withOutput(recorder)
+
+                camera?.cameraInfo?.zoomState?.removeObservers(lifecycleOwner)
+                provider.unbindAll()
+                val boundCamera = provider.bindToLifecycle(
+                    lifecycleOwner,
+                    cameraSelector,
+                    imageAnalysis,
+                    imageCapture,
+                    videoCapture
+                )
+                camera = boundCamera
+                if (!boundCamera.cameraInfo.hasFlashUnit()) isFlashEnabled = false
+
+                sendCameraDetails()
+
+                boundCamera.cameraInfo.zoomState.observe(lifecycleOwner) { state ->
+                    sendFeedbackToClient("ZOOM_VAL:${state.zoomRatio}")
+                }
+
+                // Unified flash/torch state is managed via isFlashEnabled setting
+
+                onMessage("Camera bound and ready")
+                Log.d(TAG, "Camera setup successfully bound")
+            } catch (e: Exception) {
+                Log.e(TAG, "Error setting up camera", e)
+                onMessage("Camera bind error: ${e.localizedMessage}")
+            }
+        }, ContextCompat.getMainExecutor(context))
+    }
+
+    fun sendCameraDetails() {
+        val provider = cameraProvider ?: return
+        val available = provider.availableCameraInfos
+        val cameraNames = available.mapIndexed { index, info ->
+            val lensFacing = info.lensFacing
+            val facingName = when (lensFacing) {
+                CameraSelector.LENS_FACING_BACK -> "Back Camera"
+                CameraSelector.LENS_FACING_FRONT -> "Front Camera"
+                CameraSelector.LENS_FACING_EXTERNAL -> "External Camera"
+                else -> "Camera"
+            }
+            "$facingName $index"
+        }.joinToString(",")
+
+        sendFeedbackToClient("CAMERA_LIST:$cameraNames")
+        sendFeedbackToClient("CAMERA_INDEX:$activeCameraIndex")
+        sendFeedbackToClient("TORCH_STATE:$isFlashEnabled")
+        sendFeedbackToClient(if (recordingStarted) "RECORD_STARTED" else "RECORD_IDLE")
+
+        camera?.let { cam ->
+            sendFeedbackToClient("CAMERA_ROTATION:${cam.cameraInfo.sensorRotationDegrees}")
+            cam.cameraInfo.zoomState.value?.let { state ->
+                sendFeedbackToClient("ZOOM_LIMITS:${state.minZoomRatio}:${state.maxZoomRatio}")
+                sendFeedbackToClient("ZOOM_VAL:${state.zoomRatio}")
+            }
+            val presets = getPhysicalZoomPresets(context, cam.cameraInfo)
+            sendFeedbackToClient("ZOOM_PRESETS:${presets.joinToString(",")}")
+            val exposure = cam.cameraInfo.exposureState
+            if (exposure.isExposureCompensationSupported) {
+                val range = exposure.exposureCompensationRange
+                sendFeedbackToClient("EXPOSURE_RANGE:${range.lower}:${range.upper}:${exposure.exposureCompensationIndex}")
+            } else sendFeedbackToClient("EXPOSURE_RANGE:0:0:0")
+        }
+    }
+
+    fun takePhoto() {
+        // Reject a stray photo request that arrives while a recording is already
+        // active — mirrors the same guard startRecording() uses, closing the race
+        // where a client's TAKE_PHOTO can cross in-flight with a just-started recording.
+        if (activeRecording != null || closed) return
+        val capture = imageCapture ?: run { sendFeedbackToClient("PHOTO_ERROR:Camera unavailable"); return }
+        capture.flashMode = if (isFlashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "IMG_${System.currentTimeMillis()}.jpg")
+            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "DCIM/Mel")
+        }
+
+        val outputOptions = ImageCapture.OutputFileOptions.Builder(
+            context.contentResolver,
+            MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            contentValues
+        ).build()
+
+        capture.takePicture(
+            outputOptions,
+            ContextCompat.getMainExecutor(context),
+            object : ImageCapture.OnImageSavedCallback {
+                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    onMessage("Photo captured successfully")
+                    sendFeedbackToClient("PHOTO_SUCCESS: ${outputFileResults.savedUri}")
+                    Log.d(TAG, "Photo saved to ${outputFileResults.savedUri}")
+                }
+
+                override fun onError(exception: ImageCaptureException) {
+                    onMessage("Photo capture failed")
+                    sendFeedbackToClient("PHOTO_ERROR: ${exception.localizedMessage}")
+                    Log.e(TAG, "Photo error", exception)
+                }
+            }
+        )
+    }
+
+    fun startRecording() {
+        if (closed) return
+        val capture = videoCapture ?: run { sendFeedbackToClient("RECORD_ERROR:Camera unavailable"); return }
+        if (activeRecording != null) return
+
+        val contentValues = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "REC_${System.currentTimeMillis()}.mp4")
+            put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "DCIM/Mel")
+        }
+
+        val mediaStoreOutput = MediaStoreOutputOptions.Builder(
+            context.contentResolver,
+            MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(contentValues).build()
+
+        try {
+            val recordingBuilder = capture.output.prepareRecording(context, mediaStoreOutput)
+
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                recordingBuilder.withAudioEnabled()
+            }
+
+            activeRecording = recordingBuilder.start(ContextCompat.getMainExecutor(context)) { recordEvent ->
+                when (recordEvent) {
+                    is VideoRecordEvent.Start -> {
+                        recordingStarted = true
+                        onRecording(true)
+                        onMessage("Recording video...")
+                        sendFeedbackToClient("RECORD_STARTED")
+                        if (isFlashEnabled) {
+                            camera?.cameraControl?.enableTorch(true)
+                        }
+                    }
+                    is VideoRecordEvent.Finalize -> {
+                        recordingStarted = false
+                        onRecording(false)
+                        activeRecording = null
+                        stopping = false
+                        camera?.cameraControl?.enableTorch(false)
+                        // The torch was only ever turned on here because flash was enabled
+                        // for this recording; clear that preference and tell the client so
+                        // neither side thinks flash is still armed (which would otherwise
+                        // fire an unexpected flash pulse on the next photo capture).
+                        if (isFlashEnabled) {
+                            isFlashEnabled = false
+                            sendFeedbackToClient("TORCH_STATE:$isFlashEnabled")
+                        }
+                        if (recordEvent.hasError()) {
+                            onMessage("Recording failed: ${recordEvent.error}")
+                            sendFeedbackToClient("RECORD_ERROR: ${recordEvent.error}")
+                            Log.e(TAG, "Video recording error: ${recordEvent.error}")
+                        } else {
+                            onMessage("Video saved successfully")
+                            sendFeedbackToClient("RECORD_FINISHED: ${recordEvent.outputResults.outputUri}")
+                            Log.d(TAG, "Video saved to ${recordEvent.outputResults.outputUri}")
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            activeRecording = null
+            stopping = false
+            recordingStarted = false
+            onRecording(false)
+            sendFeedbackToClient("RECORD_ERROR:${e.localizedMessage}")
+        }
+    }
+
+    fun stopRecording() {
+        if (stopping) return
+        activeRecording?.let {
+            stopping = true
+            it.stop()
+        }
+    }
+
+}

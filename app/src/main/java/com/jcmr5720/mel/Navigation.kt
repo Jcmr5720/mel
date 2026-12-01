@@ -13,7 +13,7 @@ import com.jcmr5720.mel.ui.controller.ControllerModeScreen
 import com.jcmr5720.mel.ui.gallery.GalleryScreen
 import com.jcmr5720.mel.ui.main.MainScreen
 import com.jcmr5720.mel.notification.MelNotifications
-import com.jcmr5720.mel.net.ControllerSession
+import com.jcmr5720.mel.net.controller.ControllerSession
 
 @Composable
 fun MainNavigation(initialMode: String? = null) {

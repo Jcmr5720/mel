@@ -27,8 +27,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.jcmr5720.mel.net.ControllerConnection
-import com.jcmr5720.mel.net.GalleryFile
+import com.jcmr5720.mel.net.controller.ControllerConnection
+import com.jcmr5720.mel.net.controller.DownloadState
+import com.jcmr5720.mel.ui.gallery.components.MediaTile
 import com.jcmr5720.mel.ui.components.InstructionsDialog
 import com.jcmr5720.mel.ui.components.MelHeader
 import com.jcmr5720.mel.theme.DarkBg
@@ -48,41 +49,40 @@ fun GalleryScreen(
     val context = LocalContext.current
     val files by controllerConnection.galleryFiles.collectAsState()
     val thumbnails by controllerConnection.galleryThumbnails.collectAsState()
-    val isDownloading by controllerConnection.isDownloading.collectAsState()
-    val downloadProgress by controllerConnection.downloadProgress.collectAsState()
-    val downloadError by controllerConnection.downloadError.collectAsState()
-
-    var downloadingFileName by remember { mutableStateOf<String?>(null) }
+    val download by controllerConnection.downloadState.collectAsState()
+    val connection by controllerConnection.connectionStatus.collectAsState()
+    val isDownloading = download.activeName != null
+    val connected = connection == ControllerConnection.ConnectionState.Connected
     val downloadedFiles = remember { mutableStateListOf<String>() }
-    val requestedThumbnails = remember { mutableStateListOf<String>() }
     var showInstructions by remember { mutableStateOf(false) }
 
     // Tab state: 0 = All, 1 = Photos, 2 = Videos
     var selectedTab by remember { mutableStateOf(0) }
 
-    val handleBack = {
-        controllerConnection.sendCommand("RESUME_STREAM")
-        onBackClick()
-    }
+    val handleBack = onBackClick
 
     // Intercept back actions
     BackHandler {
         handleBack()
     }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(controllerConnection) {
         controllerConnection.sendCommand("GET_GALLERY")
+        onDispose { controllerConnection.sendCommand("RESUME_STREAM") }
     }
 
-    LaunchedEffect(isDownloading) {
-        if (!isDownloading && downloadingFileName != null) {
-            if (downloadError != null) {
-                android.widget.Toast.makeText(context, "No se pudo descargar: $downloadError", android.widget.Toast.LENGTH_LONG).show()
-            } else {
-                android.widget.Toast.makeText(context, "Descargado: $downloadingFileName", android.widget.Toast.LENGTH_SHORT).show()
-                downloadedFiles.add(downloadingFileName!!)
+    LaunchedEffect(download) {
+        when (val state = download) {
+            is DownloadState.Succeeded -> {
+                downloadedFiles.add(state.name)
+                android.widget.Toast.makeText(context, "Descargado: ${state.name}", android.widget.Toast.LENGTH_SHORT).show()
+                controllerConnection.acknowledgeDownload(state)
             }
-            downloadingFileName = null
+            is DownloadState.Failed -> {
+                android.widget.Toast.makeText(context, "No se pudo descargar: ${state.reason}", android.widget.Toast.LENGTH_LONG).show()
+                controllerConnection.acknowledgeDownload(state)
+            }
+            else -> Unit
         }
     }
 
@@ -106,8 +106,8 @@ fun GalleryScreen(
                 Icon(Icons.Default.Info, contentDescription = "Ayuda", tint = TextSecondary)
             }
             IconButton(
-                onClick = { requestedThumbnails.clear(); controllerConnection.sendCommand("GET_GALLERY") },
-                enabled = !isDownloading
+                onClick = { controllerConnection.sendCommand("GET_GALLERY") },
+                enabled = connected && !isDownloading
             ) {
                 Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = NeonCyan)
             }
@@ -151,7 +151,7 @@ fun GalleryScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
-                        text = "Sin archivos",
+                        text = if (connected) "Sin archivos" else "Cámara desconectada",
                         color = TextSecondary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium
@@ -169,104 +169,19 @@ fun GalleryScreen(
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
                 items(filteredFiles, key = { it.name }) { file ->
-                    val isCurrentDownloading = downloadingFileName == file.name && isDownloading
-                    val isCurrentDownloaded = downloadedFiles.contains(file.name)
-                    val isVideo = file.mime.startsWith("video/")
                     val thumbnail = thumbnails[file.name]
-                    LaunchedEffect(file.name, thumbnail == null) {
-                        if (thumbnail == null && !requestedThumbnails.contains(file.name)) {
-                            requestedThumbnails.add(file.name)
-                            controllerConnection.requestThumbnail(file.name)
-                        }
+                    LaunchedEffect(file.name, thumbnail == null, connected) {
+                        if (thumbnail == null && connected) controllerConnection.requestThumbnail(file.name)
                     }
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .aspectRatio(1f)
-                            .clip(RoundedCornerShape(16.dp))
-                            .border(BorderStroke(1.dp, GlassBorder), RoundedCornerShape(16.dp))
-                            .background(if (isVideo) NeonPurple.copy(alpha = 0.12f) else NeonCyan.copy(alpha = 0.12f))
-                            .clickable(enabled = !isDownloading && !isCurrentDownloaded) {
-                                downloadingFileName = file.name
-                                controllerConnection.sendCommand("DOWNLOAD_FILE:${file.name}")
-                            }
-                    ) {
-                        if (thumbnail != null) {
-                            Image(
-                                bitmap = thumbnail.asImageBitmap(),
-                                contentDescription = file.name,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize()
-                            )
-                        } else {
-                            Icon(
-                                imageVector = if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
-                                contentDescription = if (isVideo) "Video: ${file.name}" else "Foto: ${file.name}",
-                                tint = if (isVideo) NeonPurple else NeonCyan,
-                                modifier = Modifier.align(Alignment.Center).size(36.dp)
-                            )
-                        }
-
-                        // Only file size and media type are visible over the thumbnail.
-                        Row(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(Color.Black.copy(alpha = 0.55f))
-                                .padding(horizontal = 6.dp, vertical = 5.dp),
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
-                                contentDescription = if (isVideo) "Video" else "Foto",
-                                tint = Color.White, modifier = Modifier.size(14.dp))
-                            Text(
-                                text = formatFileSize(file.size),
-                                color = TextSecondary,
-                                fontSize = 10.sp,
-                                maxLines = 1
-                            )
-                        }
-
-                        // Status badge
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                                .size(24.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            when {
-                                isCurrentDownloading -> {
-                                    CircularProgressIndicator(
-                                        progress = { downloadProgress },
-                                        color = NeonCyan,
-                                        strokeWidth = 2.dp,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                isCurrentDownloaded -> {
-                                    Icon(
-                                        imageVector = Icons.Default.CheckCircle,
-                                        contentDescription = "Descargado",
-                                        tint = Color(0xFF00C853),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                                else -> {
-                                    Icon(
-                                        imageVector = Icons.Default.Download,
-                                        contentDescription = "Descargar archivo",
-                                        tint = TextPrimary,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
+                    MediaTile(
+                        file = file,
+                        thumbnail = thumbnail,
+                        downloading = download.activeName == file.name,
+                        downloaded = file.name in downloadedFiles,
+                        progress = (download as? DownloadState.Receiving)?.progress ?: 0f,
+                        enabled = connected && !isDownloading && file.name !in downloadedFiles,
+                        onDownload = { controllerConnection.requestDownload(file.name) }
+                    )
                 }
             }
         }
@@ -276,18 +191,11 @@ fun GalleryScreen(
         InstructionsDialog(
             title = "Galería de Mel",
             instructions = listOf(
-                "Toca una miniatura para guardar el archivo en Descargas.",
+                "Toca una miniatura para guardar el archivo en DCIM/Camera.",
                 "El visto verde confirma la descarga.",
                 "El visor se reanuda al volver."
             ),
             onDismiss = { showInstructions = false }
         )
     }
-}
-
-fun formatFileSize(size: Long): String {
-    if (size <= 0) return "0 B"
-    val units = arrayOf("B", "KB", "MB", "GB")
-    val digitGroups = (Math.log10(size.toDouble()) / Math.log10(1024.0)).toInt().coerceIn(0, units.lastIndex)
-    return String.format("%.1f %s", size / Math.pow(1024.0, digitGroups.toDouble()), units[digitGroups])
 }
