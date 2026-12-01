@@ -123,7 +123,7 @@ dependencies {
   // Local tests: jUnit, coroutines, Android runner
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
-  testImplementation("org.mockito:mockito-core:5.11.0")
+  testImplementation("org.mockito:mockito-core:5.25.0")
   testImplementation("org.mockito.kotlin:mockito-kotlin:5.2.1")
 
   // Instrumented tests: jUnit rules and runners
