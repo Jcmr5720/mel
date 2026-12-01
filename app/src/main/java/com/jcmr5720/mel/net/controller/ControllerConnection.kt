@@ -6,6 +6,9 @@ import com.jcmr5720.mel.camera.CameraControls
 import com.jcmr5720.mel.media.DownloadStore
 import com.jcmr5720.mel.net.AccessProtocol
 import com.jcmr5720.mel.net.PairingStore
+import com.jcmr5720.mel.net.security.CertificatePin
+import com.jcmr5720.mel.net.security.SecureTransport
+import javax.net.ssl.SSLHandshakeException
 import com.jcmr5720.mel.net.protocol.Frame
 import com.jcmr5720.mel.net.protocol.FrameReader
 import com.jcmr5720.mel.net.protocol.WireProtocol
@@ -85,7 +88,7 @@ class ControllerConnection(context: Context) {
     }
 
     @Synchronized
-    fun connect(name: String, ip: String, port: Int, pin: String = "") {
+    fun connect(name: String, ip: String, port: Int, pin: String = "", fingerprint: String = "") {
         closeCurrent("Conexión reemplazada")
         manualDisconnect = false
         if (ip.isBlank() || port !in 1..65535) {
@@ -94,7 +97,14 @@ class ControllerConnection(context: Context) {
         }
         val token = PairingStore.tokenFor(context, name)
         val clientId = PairingStore.clientId(context)
-        val usingPin = pin.matches(Regex("[0-9]{6}"))
+        val explicitFingerprint = CertificatePin.normalize(fingerprint)
+        val usingPin = pin.matches(Regex("[0-9]{6}")) && explicitFingerprint != null
+        val trustedFingerprint = if (usingPin && explicitFingerprint != null) explicitFingerprint
+            else PairingStore.fingerprintFor(context, name)
+        if (trustedFingerprint == null) {
+            _connectionStatus.value = ConnectionState.Error("Introduce la huella segura de la cámara", retryable = false)
+            return
+        }
         val auth = when {
             usingPin -> "AUTH_PIN:$clientId:$pin"
             token != null && AccessProtocol.validToken(token) -> "AUTH_TOKEN:$clientId:$token"
@@ -103,7 +113,11 @@ class ControllerConnection(context: Context) {
                 return
             }
         }
-        val s = Socket()
+        val s = try { SecureTransport.controllerSocket(trustedFingerprint) }
+        catch (_: Exception) {
+            _connectionStatus.value = ConnectionState.Error("No se pudo iniciar TLS", retryable = false)
+            return
+        }
         val id = generation
         socket = s // Also close a socket that is still in connect().
         _connectionStatus.value = ConnectionState.Connecting
@@ -113,11 +127,14 @@ class ControllerConnection(context: Context) {
                 s.keepAlive = true
                 s.soTimeout = 15_000
                 s.connect(InetSocketAddress(ip, port), 4_000)
+                s.startHandshake() // No PIN, token or other data before the pinned TLS handshake succeeds.
                 if (!isCurrent(s, id)) return@launch
                 s.getOutputStream().apply { write("$auth\n".toByteArray(Charsets.UTF_8)); flush() }
-                readFrames(s, id, name, ip, port, usingPin)
+                readFrames(s, id, name, ip, port, usingPin, trustedFingerprint)
+            } catch (_: SSLHandshakeException) {
+                if (isCurrent(s, id)) failSession(s, id, "Identidad TLS no verificada. Comprueba la huella y la versión.", retryable = false)
             } catch (e: Exception) {
-                if (isCurrent(s, id)) failSession(s, id, e.localizedMessage ?: "No se pudo conectar")
+                if (isCurrent(s, id)) failSession(s, id, "No se pudo conectar con la cámara")
             } finally {
                 synchronized(this@ControllerConnection) {
                     if (isCurrent(s, id)) {
@@ -131,7 +148,7 @@ class ControllerConnection(context: Context) {
         }
     }
 
-    private suspend fun readFrames(s: Socket, id: Long, name: String, ip: String, port: Int, usingPin: Boolean) {
+    private suspend fun readFrames(s: Socket, id: Long, name: String, ip: String, port: Int, usingPin: Boolean, fingerprint: String) {
         val reader = FrameReader(s.getInputStream())
         while (isCurrent(s, id) && !s.isClosed) {
             val frame = reader.next() ?: break
@@ -145,7 +162,7 @@ class ControllerConnection(context: Context) {
                             _connectionStatus.value == ConnectionState.Connecting -> {
                                 when {
                                     message.startsWith("AUTH_OK:") && AccessProtocol.validToken(message.removePrefix("AUTH_OK:")) -> {
-                                        PairingStore.remember(context, name, message.removePrefix("AUTH_OK:"))
+                                        PairingStore.remember(context, name, message.removePrefix("AUTH_OK:"), fingerprint)
                                         PairingStore.rememberEndpoint(context, name, ip, port)
                                         _connectionStatus.value = ConnectionState.Connected
                                         MelNotifications.showController(context, true)

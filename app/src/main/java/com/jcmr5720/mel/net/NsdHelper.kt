@@ -27,7 +27,7 @@ class NsdHelper(context: Context) {
     private var resolving = false
 
     companion object {
-        const val SERVICE_TYPE = "_melcamera._tcp"
+        const val SERVICE_TYPE = "_melcamera-v2._tcp"
         const val SERVICE_NAME = "MelCamera"
         private const val TAG = "NsdHelper"
         private const val PREFS_NAME = "nsd_helper_prefs"

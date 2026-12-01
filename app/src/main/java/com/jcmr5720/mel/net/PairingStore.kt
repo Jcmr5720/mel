@@ -2,16 +2,15 @@ package com.jcmr5720.mel.net
 
 import android.content.Context
 import android.util.Base64
+import com.jcmr5720.mel.net.security.CertificatePin
+import com.jcmr5720.mel.net.security.TokenVault
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.UUID
 
-/**
- * Tokens independientes por dispositivo. Mel sigue requiriendo una red Wi-Fi
- * de confianza: las credenciales y el video todavía viajan por TCP sin TLS.
- */
+/** Independent tokens; the camera stores only a digest, the controller encrypts its token. */
 object PairingStore {
-    private const val FILE = "mel_pairings"
+    private const val FILE = "mel_pairings_tls_v2"
     private const val CLIENT_ID = "client_id"
     private const val PREFERRED_DEVICE = "preferred_device"
     private const val SERVER_PREFIX = "server_"
@@ -35,8 +34,14 @@ object PairingStore {
         return id
     }
 
-    fun tokenFor(context: Context, serviceName: String): String? =
-        preferences(context).getString(hashedKey(DEVICE_PREFIX, serviceName), null)
+    fun fingerprintFor(context: Context, serviceName: String): String? =
+        preferences(context).getString(hashedKey("fingerprint_", serviceName), null)?.let(CertificatePin::normalize)
+
+    fun tokenFor(context: Context, serviceName: String): String? {
+        val fingerprint = fingerprintFor(context, serviceName) ?: return null
+        val stored = preferences(context).getString(hashedKey(DEVICE_PREFIX, serviceName), null) ?: return null
+        return TokenVault.decrypt(stored, "$serviceName:$fingerprint")?.takeIf(AccessProtocol::validToken)
+    }
 
     fun preferredDevice(context: Context): String? =
         preferences(context).getString(PREFERRED_DEVICE, null)
@@ -56,10 +61,13 @@ object PairingStore {
         return if (ip.isNotBlank() && port in 1..65535) ip to port else null
     }
 
-    fun remember(context: Context, serviceName: String, token: String) {
+    fun remember(context: Context, serviceName: String, token: String, fingerprint: String) {
         if (!AccessProtocol.validToken(token)) return
+        val pin = CertificatePin.normalize(fingerprint) ?: return
+        val encrypted = runCatching { TokenVault.encrypt(token, "$serviceName:$pin") }.getOrNull() ?: return
         preferences(context).edit()
-            .putString(hashedKey(DEVICE_PREFIX, serviceName), token)
+            .putString(hashedKey(DEVICE_PREFIX, serviceName), encrypted)
+            .putString(hashedKey("fingerprint_", serviceName), pin)
             .putString(PREFERRED_DEVICE, serviceName)
             .apply()
     }
@@ -68,6 +76,7 @@ object PairingStore {
         val prefs = preferences(context)
         val editor = prefs.edit().remove(hashedKey(DEVICE_PREFIX, serviceName))
             .remove(hashedKey("endpoint_", serviceName))
+            .remove(hashedKey("fingerprint_", serviceName))
         if (prefs.getString(PREFERRED_DEVICE, null) == serviceName) editor.remove(PREFERRED_DEVICE)
         editor.apply()
     }
@@ -77,22 +86,25 @@ object PairingStore {
         if (!AccessProtocol.validClientId(clientId)) return null
         val prefs = preferences(context)
         val key = hashedKey(SERVER_PREFIX, clientId)
-        prefs.getString(key, null)?.let { return it }
         val raw = ByteArray(32)
         random.nextBytes(raw)
         val token = Base64.encodeToString(
             raw, Base64.NO_PADDING or Base64.NO_WRAP or Base64.URL_SAFE
         )
-        prefs.edit().putString(key, token).commit()
+        if (!prefs.edit().putString(key, tokenDigest(token)).commit()) return null
         return token
     }
+
+    private fun tokenDigest(token: String): String =
+        MessageDigest.getInstance("SHA-256").digest(token.toByteArray(Charsets.US_ASCII))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
     fun isAuthorized(context: Context, clientId: String, token: String): Boolean {
         if (!AccessProtocol.validClientId(clientId) || !AccessProtocol.validToken(token)) return false
         val trusted = preferences(context)
             .getString(hashedKey(SERVER_PREFIX, clientId), null) ?: return false
         return MessageDigest.isEqual(
-            trusted.toByteArray(Charsets.US_ASCII), token.toByteArray(Charsets.US_ASCII)
+            trusted.toByteArray(Charsets.US_ASCII), tokenDigest(token).toByteArray(Charsets.US_ASCII)
         )
     }
 

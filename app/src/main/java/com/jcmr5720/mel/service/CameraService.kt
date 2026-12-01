@@ -23,6 +23,8 @@ import com.jcmr5720.mel.net.PairingStore
 import com.jcmr5720.mel.net.AccessProtocol
 import com.jcmr5720.mel.net.AuthRateLimiter
 import com.jcmr5720.mel.net.protocol.WireProtocol
+import com.jcmr5720.mel.net.security.SecureTransport
+import javax.net.ssl.SSLSocket
 import com.jcmr5720.mel.notification.MelNotifications
 import com.jcmr5720.mel.notification.MelCameraTile
 import kotlinx.coroutines.*
@@ -72,15 +74,19 @@ class CameraService : Service(), LifecycleOwner {
         val serverPort = MutableStateFlow(0)
         val clientConnected = MutableStateFlow(false)
         val pairingCode = MutableStateFlow("------")
+        val cameraFingerprint = MutableStateFlow("")
         val clientIp = MutableStateFlow<String?>(null)
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
         @Volatile private var instance: CameraService? = null
 
         fun forgetAllControllers(context: Context) {
-            PairingStore.revokeAllControllers(context)
-            instance?.closeActiveClient()
-            pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
+            val service = instance
+            if (service != null) synchronized(service.clientLock) {
+                PairingStore.revokeAllControllers(context)
+                pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
+                service.closeActiveClient()
+            } else PairingStore.revokeAllControllers(context)
         }
 
         fun start(context: Context) {
@@ -158,7 +164,9 @@ class CameraService : Service(), LifecycleOwner {
     private fun startServerSocket() {
         serviceScope.launch {
             try {
-                val server = ServerSocket(0) // ephemeral port
+                val identity = SecureTransport.cameraIdentity()
+                val server = identity.listen()
+                cameraFingerprint.value = identity.fingerprint
                 serverSocket = server
                 if (!isActive || !isRunning.value) { server.close(); return@launch }
                 val port = server.localPort
@@ -175,7 +183,8 @@ class CameraService : Service(), LifecycleOwner {
             } catch (e: Exception) {
                 if (isActive && isRunning.value) {
                     Log.e(TAG, "Server socket error", e)
-                    systemMessage.value = "Server error: ${e.localizedMessage}"
+                    systemMessage.value = "No se pudo iniciar el servidor seguro"
+                    stopSelf()
                 }
             }
         }
@@ -191,6 +200,10 @@ class CameraService : Service(), LifecycleOwner {
         if (!isRunning.value) { socket.close(); pendingCount.decrementAndGet(); return }
         sockets.add(socket)
         serviceScope.launch(Dispatchers.IO) {
+            val handshakeDeadline = launch {
+                delay(20_000)
+                runCatching { socket.close() }
+            }
             var pending = true
             var authorized = false
             var failures = 0
@@ -198,43 +211,52 @@ class CameraService : Service(), LifecycleOwner {
             try {
                 socket.tcpNoDelay = true
                 socket.soTimeout = 7000
+                (socket as SSLSocket).startHandshake()
+                val authDeadline = android.os.SystemClock.elapsedRealtime() + 20_000L
                 val reader = socket.getInputStream().buffered()
                 while (isActive && !socket.isClosed) {
                     val line = WireProtocol.readLine(reader, WireProtocol.MAX_COMMAND_BYTES) ?: break
                     if (!authorized) {
                         val now = android.os.SystemClock.elapsedRealtime()
-                        if (authLimiter.isBlocked(address, now)) {
-                            sendStatusToSocket(socket, "AUTH_LOCKED")
-                            break
+                        if (now > authDeadline) break
+                        var reject = ""
+                        synchronized(clientLock) {
+                            if (authLimiter.isBlocked(address, now)) {
+                                reject = "AUTH_LOCKED"
+                            } else {
+                                val attempt = AccessProtocol.parse(line.trim())
+                                val token = when (attempt) {
+                                    is AccessProtocol.Attempt.Pin ->
+                                        if (attempt.pin == pairingCode.value)
+                                            PairingStore.authorizeClient(this@CameraService, attempt.clientId)
+                                        else null
+                                    is AccessProtocol.Attempt.Token ->
+                                        if (PairingStore.isAuthorized(this@CameraService, attempt.clientId, attempt.token))
+                                            attempt.token
+                                        else null
+                                    null -> null
+                                }
+                                if (token == null) {
+                                    failures++
+                                    reject = if (authLimiter.recordFailure(address, now)) "AUTH_LOCKED" else "AUTH_FAILED"
+                                } else {
+                                    closeActiveClient()
+                                    // No other writer can access the new socket until it is promoted.
+                                    WireProtocol.writeStatus(socket.getOutputStream(), "AUTH_OK:$token")
+                                    activeClientSocket = socket
+                                    activeClientAuthorized = true
+                                    isStreamingEnabled = true
+                                    clientConnected.value = true
+                                    clientIp.value = address
+                                }
+                            }
                         }
-                        val attempt = AccessProtocol.parse(line.trim())
-                        val token = when (attempt) {
-                            is AccessProtocol.Attempt.Pin ->
-                                if (attempt.pin == pairingCode.value)
-                                    PairingStore.authorizeClient(this@CameraService, attempt.clientId)
-                                else null
-                            is AccessProtocol.Attempt.Token ->
-                                if (PairingStore.isAuthorized(this@CameraService, attempt.clientId, attempt.token))
-                                    attempt.token
-                                else null
-                            null -> null
-                        }
-                        if (token == null) {
-                            failures++
-                            val blocked = authLimiter.recordFailure(address, now)
-                            sendStatusToSocket(socket, if (blocked) "AUTH_LOCKED" else "AUTH_FAILED")
-                            if (blocked || failures >= 3) break
+                        if (reject.isNotEmpty()) {
+                            WireProtocol.writeStatus(socket.getOutputStream(), reject)
+                            if (reject == "AUTH_LOCKED" || failures >= 3) break
                             continue
                         }
-                        synchronized(clientLock) {
-                            closeActiveClient()
-                            sendStatusToSocket(socket, "AUTH_OK:$token")
-                            activeClientSocket = socket
-                            activeClientAuthorized = true
-                            isStreamingEnabled = true
-                            clientConnected.value = true
-                            clientIp.value = address
-                        }
+                        handshakeDeadline.cancel()
                         socket.soTimeout = 0
                         authorized = true
                         pendingCount.decrementAndGet()
@@ -253,6 +275,7 @@ class CameraService : Service(), LifecycleOwner {
             } catch (e: IOException) {
                 Log.d(TAG, "Cliente desconectado: $address")
             } finally {
+                handshakeDeadline.cancel()
                 sockets.remove(socket)
                 if (pending) pendingCount.decrementAndGet()
                 closeActiveClient(socket)
@@ -426,6 +449,7 @@ class CameraService : Service(), LifecycleOwner {
         serviceJob.cancel()
         isRecording.value = false
         serverPort.value = 0
+        cameraFingerprint.value = ""
         super.onDestroy()
         MelNotifications.showCameraIdle(this)
     }

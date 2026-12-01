@@ -30,6 +30,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Old plaintext pairings are intentionally revoked on upgrade to TLS.
+        deleteSharedPreferences("mel_pairings")
         if (!CameraService.isRunning.value) {
             MelNotifications.showCameraIdleIfUsed(this)
         }

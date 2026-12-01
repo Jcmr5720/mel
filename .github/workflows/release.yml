@@ -3,84 +3,125 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      publish_release:
+        description: "Publicar versión etiquetada con APK firmada (requiere firma configurada)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 concurrency:
   group: mel-release
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  release:
-    # No ejecutar código de ramas de desarrollo con acceso a la clave privada.
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "17"
-      - uses: android-actions/setup-android@v4
-      - name: Instalar herramientas Android
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - id: version
+        name: Validar versión
+        run: |
+          version=$(sed -nE 's/^[[:space:]]*versionName = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' app/build.gradle.kts)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Compilar sin claves de producción
+        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Mel-Release-Sin-Firmar
+          path: app/build/outputs/apk/release/Mel.apk
+          if-no-files-found: error
 
-      # En ramas no verificadas jamás se entregan secretos. Este workflow
-      # firma únicamente con la clave Mel aportada en GitHub Actions Secrets.
-      - name: Preparar firma permanente (si existen secretos)
+  sign:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.signature.outputs.signed }}
+    steps:
+      # Fresh runner: no repository checkout, Gradle, custom build scripts or PR code.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: Mel-Release-Sin-Firmar
+          path: unsigned
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
+      - run: sdkmanager "build-tools;36.0.0"
+      - name: Firma aislada y verificación
+        id: signature
         env:
           MEL_KEYSTORE_BASE64: ${{ secrets.MEL_KEYSTORE_BASE64 }}
           MEL_KEYSTORE_PASSWORD: ${{ secrets.MEL_KEYSTORE_PASSWORD }}
           MEL_KEY_ALIAS: ${{ secrets.MEL_KEY_ALIAS }}
           MEL_KEY_PASSWORD: ${{ secrets.MEL_KEY_PASSWORD }}
+        shell: bash
         run: |
-          if [ -n "$MEL_KEYSTORE_BASE64" ] && [ -n "$MEL_KEYSTORE_PASSWORD" ] && [ -n "$MEL_KEY_ALIAS" ] && [ -n "$MEL_KEY_PASSWORD" ]; then
-            printf '%s' "$MEL_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mel-signing.jks"
-            chmod 600 "$RUNNER_TEMP/mel-signing.jks"
-            echo "MEL_RELEASE_SIGNED=true" >> "$GITHUB_ENV"
-          else
-            echo "MEL_RELEASE_SIGNED=false" >> "$GITHUB_ENV"
-            echo "::notice::No hay firma configurada: se generará solo APK release SIN FIRMAR."
+          set -euo pipefail
+          if [[ -z "$MEL_KEYSTORE_BASE64" || -z "$MEL_KEYSTORE_PASSWORD" || -z "$MEL_KEY_ALIAS" || -z "$MEL_KEY_PASSWORD" ]]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Firma no configurada. El artefacto sin firmar requiere firma local."
+            exit 0
           fi
-
-      - name: Compilar y probar release
-        env:
-          MEL_KEYSTORE_PATH: ${{ runner.temp }}/mel-signing.jks
-          MEL_KEYSTORE_PASSWORD: ${{ secrets.MEL_KEYSTORE_PASSWORD }}
-          MEL_KEY_ALIAS: ${{ secrets.MEL_KEY_ALIAS }}
-          MEL_KEY_PASSWORD: ${{ secrets.MEL_KEY_PASSWORD }}
-        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
-
-      - name: Publicar APK de distribución firmada
-        if: env.MEL_RELEASE_SIGNED == 'true'
-        uses: actions/upload-artifact@v4
+          umask 077
+          keyfile=$(mktemp "$RUNNER_TEMP/mel-signing.XXXXXX")
+          trap 'rm -f "$keyfile"' EXIT
+          printf '%s' "$MEL_KEYSTORE_BASE64" | base64 --decode > "$keyfile"
+          mkdir -p signed
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -P 16 -f 4 unsigned/Mel.apk "$RUNNER_TEMP/Mel-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" sign --ks "$keyfile" --ks-key-alias "$MEL_KEY_ALIAS" \
+            --ks-pass env:MEL_KEYSTORE_PASSWORD --key-pass env:MEL_KEY_PASSWORD \
+            --out signed/Mel.apk "$RUNNER_TEMP/Mel-aligned.apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs signed/Mel.apk
+          (cd signed && sha256sum Mel.apk > SHA256SUMS.txt)
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.signature.outputs.signed == 'true'
         with:
           name: Mel-Release-Firmada
-          path: app/build/outputs/apk/release/*.apk
+          path: signed/
           if-no-files-found: error
 
-      - name: Publicar APK sin firmar para firma local
-        if: env.MEL_RELEASE_SIGNED != 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Mel-Release-Sin-Firmar
-          path: app/build/outputs/apk/release/*.apk
-          if-no-files-found: error
-
-      - name: Empaquetar apksigner oficial (para firma local)
-        if: env.MEL_RELEASE_SIGNED != 'true'
+  publish:
+    needs: [build, sign]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish_release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Exigir una APK firmada
+        env:
+          SIGNED: ${{ needs.sign.outputs.signed }}
         run: |
-          mkdir -p signing-tools
-          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" signing-tools/apksigner.jar
-      - name: Publicar utilidad apksigner
-        if: env.MEL_RELEASE_SIGNED != 'true'
-        uses: actions/upload-artifact@v4
+          [[ "$SIGNED" == "true" ]] || { echo "::error::Configura los secretos de firma antes de publicar."; exit 1; }
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
-          name: Mel-Herramienta-ApkSigner
-          path: signing-tools/apksigner.jar
-          if-no-files-found: error
-
-      - name: Eliminar la firma temporal del runner
-        if: always()
-        run: rm -f "$RUNNER_TEMP/mel-signing.jks"
+          name: Mel-Release-Firmada
+          path: release
+      - name: Publicar etiqueta y APK verificada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          # Never replace an existing published version.
+          gh release create "v$VERSION" release/Mel.apk release/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "MEL $VERSION" --generate-notes

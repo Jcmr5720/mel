@@ -1,43 +1,34 @@
-# Firma de distribución de Mel
+# Firma y versiones de MEL
 
-Mel usa el paquete Android `com.jcmr5720.mel`.
+El identificador de aplicación permanece `com.jcmr5720.mel`. Conserva tu **misma clave permanente** y aumenta `versionCode` en `app/build.gradle.kts` en cada versión que distribuyas. Usa `versionName` semántica (por ejemplo, 1.4.0).
 
-**Nunca subas al repositorio** archivos `.jks`, contraseñas ni el contenido de los secretos. La clave es privada. GitHub Actions firma las compilaciones de `main` si se configuran estos secretos en **Settings → Secrets and variables → Actions → New repository secret**:
+## Compilación automática
+
+El workflow **Mel Release** de rama main compila y prueba una APK sin credenciales de producción. Un runner separado descarga la APK y la firma si existen estos secretos de GitHub (Settings → Secrets and variables → Actions):
 
 | Secreto | Valor |
 |---|---|
-| `MEL_KEYSTORE_BASE64` | Archivo de firma `.jks` convertido a Base64 sin saltos de línea |
+| `MEL_KEYSTORE_BASE64` | Archivo de firma convertido a Base64 |
 | `MEL_KEYSTORE_PASSWORD` | Contraseña del almacén |
-| `MEL_KEY_ALIAS` | Alias de la clave de Mel |
+| `MEL_KEY_ALIAS` | Alias de la clave |
 | `MEL_KEY_PASSWORD` | Contraseña de la clave |
 
-Para obtener el Base64 del archivo localmente:
+Nunca pegues los valores en un issue, commit, chat, configuración versionada ni captura. El archivo temporal se elimina al terminar la firma. No se entrega la clave a Gradle ni a código de pull requests.
 
-**Windows PowerShell**
+La firma genera `Mel-Release-Firmada` y `SHA256SUMS.txt`; si no hay secretos, solo `Mel-Release-Sin-Firmar`. Para publicar una versión oficial, ejecuta manualmente el workflow en main con **publish_release**: exige firma, verifica la integridad y crea la etiqueta `v<versionName>` y release. No reemplaza etiquetas publicadas.
 
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\ruta\Mel_Firma_Permanente.jks'))
-```
+## Firma local alternativa
 
-**Linux**
+Construye la APK en un entorno de confianza:
 
 ```bash
-base64 -w0 Mel_Firma_Permanente.jks
-```
-
-El workflow `Mel Release` ejecuta las pruebas, compila la APK con la firma proporcionada y publica el artefacto `Mel-Release-Firmada` en GitHub Actions. Si todavía no están configurados los secretos, genera una APK **sin firmar** (no instalable directamente), para firmarla en un entorno local de confianza con `apksigner`.
-
-## Firma local
-
-Usa la utilidad `apksigner` del Android SDK Build Tools 36, con la misma clave de respaldo:
-
-```bash
-apksigner sign --ks Mel_Firma_Permanente.jks --ks-key-alias mel-permanente --out Mel-Firmada.apk Mel-Sin-Firmar.apk
+./gradlew --no-daemon testDebugUnitTest assembleRelease
+zipalign -P 16 -f 4 app/build/outputs/apk/release/Mel.apk Mel-aligned.apk
+apksigner sign --ks /ruta/privada/mel.jks --ks-key-alias mel-permanente --out Mel-Firmada.apk Mel-aligned.apk
 apksigner verify --verbose --print-certs Mel-Firmada.apk
+sha256sum Mel-Firmada.apk
 ```
 
-La consola solicitará las contraseñas; **no las escribas en comandos públicos, scripts o registros**. Al usar exactamente la misma firma, las APK posteriores con `versionCode` superior se actualizarán sin desinstalación.
+Usa Android SDK Build Tools 36. Los comandos solicitan las contraseñas; no las escribas en el historial. En Windows, la suma SHA-256 se obtiene con `Get-FileHash Mel-Firmada.apk -Algorithm SHA256`. Publica únicamente el APK firmado y su checksum. Conserva un respaldo privado del almacén.
 
-**Nota:** las versiones antiguas de Mel distribuidas con firmas de depuración distintas no pueden actualizarse in situ. Es necesaria una única desinstalación para pasar a la primera versión firmada con esta clave.
-
-**Seguridad:** el proyecto conserva pendiente el cifrado de su conexión TCP entre celulares; la firma del APK no cifra el tráfico de red.
+Las compilaciones de depuración se firman con otra clave y no son versiones oficiales. Una instalación con otra firma exige desinstalar primero; actualizaciones posteriores con la misma clave y versionCode superior se instalan normalmente. TLS protege la comunicación; la firma del APK protege el origen de la aplicación.

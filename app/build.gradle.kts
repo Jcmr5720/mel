@@ -11,8 +11,9 @@ android {
         applicationId = "com.jcmr5720.mel"
         minSdk = 29
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 5
+        versionName = "1.4.0"
     }
 
     // La clave privada nunca forma parte del repositorio.
