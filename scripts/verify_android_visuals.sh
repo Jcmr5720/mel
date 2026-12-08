@@ -8,7 +8,11 @@ if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     sudo setfacl -m "u:$USER:rw" /dev/kvm
 fi
 "$ANDROID_HOME/emulator/emulator" -accel-check
-echo no | avdmanager create avd --force --name mel_visual --package "system-images;android-35;google_apis;x86_64"
+export ANDROID_AVD_HOME="$HOME/.android/avd"
+mkdir -p "$ANDROID_AVD_HOME"
+avdmanager create avd --force --name mel_visual --package "system-images;android-35;google_apis;x86_64" --device "pixel_6" --path "$ANDROID_AVD_HOME/mel_visual.avd" < /dev/null
+test -f "$ANDROID_AVD_HOME/mel_visual.ini"
+"$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx mel_visual
 "$ANDROID_HOME/emulator/emulator" -avd mel_visual -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics >"$log" 2>&1 &
 emulator_pid=$!
 trap 'tail -80 "$log" || true; adb emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
