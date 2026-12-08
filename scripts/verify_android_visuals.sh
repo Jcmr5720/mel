@@ -29,6 +29,12 @@ adb start-server
 boot_emulator() {
     local label="$1"
     log="$(pwd)/app/build/visuals/emulator-$label.log"
+    # The hosted runner can reset /dev/kvm permissions after the previous emulator exits.
+    if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+        sudo setfacl -m "u:$USER:rw" /dev/kvm
+    fi
+    test -r /dev/kvm && test -w /dev/kvm
+    "$ANDROID_HOME/emulator/emulator" -accel-check
     "$ANDROID_HOME/emulator/emulator" -avd mel_visual -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics >"$log" 2>&1 &
     emulator_pid=$!
     for attempt in $(seq 1 100); do
