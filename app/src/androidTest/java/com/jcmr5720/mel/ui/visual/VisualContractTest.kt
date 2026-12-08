@@ -6,12 +6,16 @@ import android.graphics.Paint
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material3.Surface
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
-import androidx.compose.ui.test.onRoot
 import com.jcmr5720.mel.media.GalleryFile
 import com.jcmr5720.mel.net.controller.ControllerConnection
 import com.jcmr5720.mel.net.controller.DownloadState
@@ -32,9 +36,17 @@ class VisualContractTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private fun capture(name: String, content: @Composable () -> Unit) {
-        compose.setContent { MelTheme { Box(Modifier.fillMaxSize()) { content() } } }
+        compose.setContent {
+            MelTheme {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    Box(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        Box(Modifier.fillMaxSize().testTag("visual-content")) { content() }
+                    }
+                }
+            }
+        }
         compose.waitForIdle()
-        val image = compose.onRoot().captureToImage().asAndroidBitmap()
+        val image = compose.onNodeWithTag("visual-content").captureToImage().asAndroidBitmap()
         val dir = File(compose.activity.filesDir, "visual").apply { mkdirs() }
         File(dir, "$name.png").outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     }

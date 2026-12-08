@@ -28,7 +28,16 @@ class SecureTransportTest {
                 SecureTransport.controllerSocket(identity.fingerprint).use {
                     it.soTimeout = 5000
                     it.connect(InetSocketAddress("127.0.0.1", server.localPort), 3000)
-                    it.startHandshake()
+                    try {
+                        it.startHandshake()
+                    } catch (clientError: SSLHandshakeException) {
+                        try {
+                            accepted.get(5, TimeUnit.SECONDS)
+                        } catch (serverError: java.util.concurrent.ExecutionException) {
+                            throw AssertionError("TLS server failed during handshake", serverError.cause)
+                        }
+                        throw clientError
+                    }
                     assertTrue(it.session.protocol in setOf("TLSv1.2", "TLSv1.3"))
                     it.outputStream.write(42)
                     it.outputStream.flush()

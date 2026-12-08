@@ -41,6 +41,7 @@ adb install -r "$test_apk"
 mkdir -p app/build/visuals/captures
 # Capture all tests without parallelization. Instrumentation exits 0 on some failures, hence assert the output.
 adb shell am instrument -w com.jcmr5720.mel.test/androidx.test.runner.AndroidJUnitRunner | tee app/build/visuals/instrumentation.txt
+adb logcat -d -t 1500 > app/build/visuals/logcat.txt || true
 for view in home camera pairing viewfinder gallery; do
     adb exec-out run-as com.jcmr5720.mel cat "/data/user/0/com.jcmr5720.mel/files/visual/$view.png" > "app/build/visuals/captures/$view.png" || true
 done
