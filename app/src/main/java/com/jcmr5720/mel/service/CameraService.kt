@@ -166,6 +166,9 @@ class CameraService : Service(), LifecycleOwner {
 
     private fun updateCameraNotification() {
         if (isRunning.value) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED) return
             getSystemService(NotificationManager::class.java).notify(
                 MelNotifications.CAMERA_FOREGROUND_ID,
                 MelNotifications.cameraForeground(this, clientConnected.value)

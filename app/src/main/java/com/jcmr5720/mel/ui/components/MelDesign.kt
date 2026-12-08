@@ -1,6 +1,9 @@
 package com.jcmr5720.mel.ui.components
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -21,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -31,7 +35,10 @@ import com.jcmr5720.mel.theme.*
 internal fun OpticalArtwork(resource: Int, modifier: Modifier = Modifier, fraction: Float = .62f) {
     Box(modifier, contentAlignment = Alignment.Center) {
         Image(painterResource(R.drawable.mel_optical_rings), null, Modifier.fillMaxSize())
-        Image(painterResource(resource), null, Modifier.fillMaxSize(fraction))
+        Crossfade(resource, modifier = Modifier.fillMaxSize(fraction),
+            animationSpec = tween(280), label = "optical state") { artwork ->
+            Image(painterResource(artwork), null, Modifier.fillMaxSize())
+        }
     }
 }
 
@@ -59,6 +66,7 @@ internal fun MelPinInput(pin: String, onChange: (String) -> Unit) {
         textStyle = TextStyle(color = Color.Transparent, fontSize = 1.sp),
         cursorBrush = SolidColor(Color.Transparent),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+        visualTransformation = PasswordVisualTransformation(),
         decorationBox = { inner ->
             Box {
                 inner()
@@ -76,3 +84,6 @@ internal fun MelPinInput(pin: String, onChange: (String) -> Unit) {
             }
         })
 }
+
+@Composable
+internal fun melIcon(resourceId: Int): ImageVector = ImageVector.vectorResource(resourceId)

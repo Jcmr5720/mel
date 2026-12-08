@@ -1,5 +1,7 @@
 package com.jcmr5720.mel.ui.controller.viewfinder
 
+import com.jcmr5720.mel.ui.components.melIcon
+import com.jcmr5720.mel.R
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -54,6 +56,7 @@ internal fun ConnectedViewfinder(
             status.startsWith("RECORD_FINISHED") -> "Video guardado"
             status.startsWith("RECORD_ERROR") -> "No se pudo grabar"
             status == "ASPECT_ERROR" -> "Encuadre no compatible"
+            status == "CAMERA_SWITCH_ERROR" -> "La otra cámara no es compatible"
             else -> null
         }
         if (status.startsWith("PHOTO_SUCCESS")) { flash.snapTo(.72f); flash.animateTo(0f, tween(220)) }
@@ -63,15 +66,15 @@ internal fun ConnectedViewfinder(
     Column(modifier.fillMaxSize().background(DarkBg)) {
         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).background(GlassBg).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            IconButton(onBack) { Icon(Icons.Default.ArrowBack, "Volver") }
+            IconButton(onBack) { Icon(melIcon(R.drawable.mel_icon_back), "Volver") }
             IconButton(onClick = { connection.sendCommand("TOGGLE_TORCH") }) {
-                Icon(if (torch) Icons.Default.FlashOn else Icons.Default.FlashOff, "Flash",
+                Icon(if (torch) melIcon(R.drawable.mel_icon_flash_on) else melIcon(R.drawable.mel_icon_flash_off), "Flash",
                     tint = if (torch) NeonCyan else TextPrimary)
             }
             IconButton(enabled = !recording && timer == 0 && mode == CaptureMode.PHOTO,
                 onClick = { delaySeconds = when (delaySeconds) { 0 -> 3; 3 -> 5; 5 -> 10; else -> 0 } }) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Default.Timer, "Temporizador", tint = if (delaySeconds > 0) NeonCyan else TextPrimary)
+                    Icon(melIcon(R.drawable.mel_icon_timer), "Temporizador", tint = if (delaySeconds > 0) NeonCyan else TextPrimary)
                     if (delaySeconds > 0) Text("${delaySeconds}s", style = MaterialTheme.typography.labelSmall)
                 }
             }

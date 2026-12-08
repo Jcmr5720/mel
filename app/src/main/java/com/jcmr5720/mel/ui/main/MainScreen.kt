@@ -14,7 +14,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.*
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -85,13 +88,16 @@ fun PermissionRequiredScreen(
 @Composable
 fun DashboardScreen(onItemClick: (NavKey) -> Unit, modifier: Modifier = Modifier) {
     val network = rememberLocalNetwork()
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val artworkAlpha by animateFloatAsState(if (entered) 1f else 0f, tween(350), label = "MEL mark")
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxHeight < 620.dp
         val artworkHeight = if (compact) 170.dp else (maxHeight * .30f).coerceAtMost(245.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(if (compact) 8.dp else 36.dp))
-            OpticalArtwork(R.drawable.mel_mark, Modifier.fillMaxWidth().height(artworkHeight), .60f)
+            OpticalArtwork(R.drawable.mel_mark, Modifier.fillMaxWidth().height(artworkHeight).alpha(artworkAlpha), .60f)
             Text("Mel", fontSize = 50.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
             Text("Cámara remota", fontSize = 18.sp, color = TextSecondary)
             Spacer(Modifier.height(16.dp))
@@ -124,7 +130,7 @@ private fun MelActionCard(title: String, description: String, icon: Int, primary
                 Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Text(description, fontSize = 15.sp, color = TextSecondary)
             }
-            Icon(Icons.Default.KeyboardArrowRight, null, tint = NeonCyan)
+            Icon(melIcon(R.drawable.mel_icon_chevron), null, tint = NeonCyan)
         }
     }
 }

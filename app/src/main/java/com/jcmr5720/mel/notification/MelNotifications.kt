@@ -38,11 +38,6 @@ object MelNotifications {
         }
     }
 
-    private fun canPost(context: Context) =
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-
     private fun openApp(context: Context, mode: String, id: Int): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             putExtra(EXTRA_OPEN_MODE, mode)
@@ -81,7 +76,9 @@ object MelNotifications {
     }
 
     fun showCameraIdle(context: Context) {
-        if (!canPost(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED) return
         createChannel(context)
         manager(context).notify(
             CAMERA_IDLE_ID,
@@ -103,7 +100,9 @@ object MelNotifications {
     }
 
     fun showController(context: Context, connected: Boolean) {
-        if (!canPost(context)) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED) return
         createChannel(context)
         manager(context).cancel(CAMERA_IDLE_ID)
         val builder = NotificationCompat.Builder(context, CHANNEL)

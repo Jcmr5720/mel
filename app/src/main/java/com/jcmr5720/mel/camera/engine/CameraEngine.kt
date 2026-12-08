@@ -47,6 +47,7 @@ internal class CameraEngine(
     private var binding = false
     private var wideFrame = false
     private var lastWorkingWideFrame = false
+    private var lastWorkingCameraIndex = 0
     val isBusy: Boolean get() = activeRecording != null || capturingPhoto || binding
     private val aspectStrategy get() = if (wideFrame)
         androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
@@ -220,6 +221,7 @@ internal class CameraEngine(
 
                 binding = false
                 lastWorkingWideFrame = wideFrame
+                lastWorkingCameraIndex = activeCameraIndex
                 sendCameraDetails()
 
                 boundCamera.cameraInfo.zoomState.observe(lifecycleOwner) { state ->
@@ -236,6 +238,10 @@ internal class CameraEngine(
                 if (wideFrame != lastWorkingWideFrame) {
                     wideFrame = lastWorkingWideFrame
                     sendFeedbackToClient("ASPECT_ERROR")
+                    setupCamera()
+                } else if (activeCameraIndex != lastWorkingCameraIndex) {
+                    activeCameraIndex = lastWorkingCameraIndex
+                    sendFeedbackToClient("CAMERA_SWITCH_ERROR")
                     setupCamera()
                 } else onMessage("Camera bind error: ${e.localizedMessage}")
             }

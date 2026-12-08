@@ -1,5 +1,6 @@
 package com.jcmr5720.mel.ui.components
 
+import com.jcmr5720.mel.R
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -28,7 +29,7 @@ fun MelHeader(
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(onClick = onBack) {
-            Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
+            Icon(melIcon(R.drawable.mel_icon_back), contentDescription = "Volver")
         }
         Text(
             title, style = MaterialTheme.typography.headlineMedium,

@@ -1,5 +1,7 @@
 package com.jcmr5720.mel.ui.controller.viewfinder.controls
 
+import com.jcmr5720.mel.ui.components.melIcon
+import com.jcmr5720.mel.R
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -59,7 +61,7 @@ internal fun CaptureDock(
                     modifier = Modifier.size(56.dp)) {
                     val image = latestThumb
                     if (image != null) Image(image.asImageBitmap(), "Galería", Modifier.fillMaxSize().clip(RoundedCornerShape(9.dp)), contentScale = ContentScale.Crop)
-                    else Icon(Icons.Default.PhotoLibrary, "Galería", tint = TextPrimary, modifier = Modifier.size(30.dp))
+                    else Icon(melIcon(R.drawable.mel_icon_photo_library), "Galería", tint = TextPrimary, modifier = Modifier.size(30.dp))
                 }
             }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
@@ -77,7 +79,7 @@ internal fun CaptureDock(
             IconButton(enabled = lenses.size > 1 && !recording && timer == 0 && !pending,
                 onClick = { connection.sendCommand("SET_CAMERA:${(lens + 1) % lenses.size}") },
                 modifier = Modifier.size(64.dp)) {
-                Icon(Icons.Default.Cached, "Cambiar cámara", tint = if (lenses.size > 1) TextPrimary else TextSecondary,
+                Icon(melIcon(R.drawable.mel_icon_switch_camera), "Cambiar cámara", tint = if (lenses.size > 1) TextPrimary else TextSecondary,
                     modifier = Modifier.size(34.dp))
             }
         }

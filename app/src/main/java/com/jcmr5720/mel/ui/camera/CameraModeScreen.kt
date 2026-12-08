@@ -86,7 +86,7 @@ fun CameraModeScreen(
     Column(modifier.fillMaxSize().background(DarkBg).padding(horizontal = 16.dp)) {
         MelHeader("Cámara", onBackClick) {
             IconButton(onClick = { showInstructions = true }) {
-                Icon(Icons.Default.Info, contentDescription = "Ayuda", tint = TextSecondary)
+                Icon(melIcon(R.drawable.mel_icon_info), contentDescription = "Ayuda", tint = TextSecondary)
             }
         }
         Column(
@@ -158,7 +158,7 @@ fun CameraModeScreen(
             } else {
                 Row(Modifier.fillMaxWidth().padding(4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Wifi, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
+                    Icon(melIcon(R.drawable.mel_icon_wifi), contentDescription = null, tint = TextSecondary, modifier = Modifier.size(20.dp))
                     Text("Usa la misma red Wi-Fi en ambos teléfonos.", color = TextSecondary,
                         style = MaterialTheme.typography.bodyMedium)
                 }
@@ -167,7 +167,7 @@ fun CameraModeScreen(
 
         MelPrimaryButton(
             label = if (starting) "Iniciando…" else if (isRunning) "Desactivar cámara" else "Activar cámara",
-            icon = Icons.Default.PowerSettingsNew,
+            icon = melIcon(R.drawable.mel_icon_power),
             enabled = !starting && !stopping,
             accent = if (isRunning) SignalRed else NeonCyan,
             onClick = {

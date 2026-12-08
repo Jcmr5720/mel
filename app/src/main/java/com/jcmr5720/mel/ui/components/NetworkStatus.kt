@@ -1,5 +1,6 @@
 package com.jcmr5720.mel.ui.components
 
+import com.jcmr5720.mel.R
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -43,5 +44,5 @@ internal fun MelConnectionStatus(network: LocalNetwork, detailed: Boolean = fals
         detailed -> "Wi-Fi local · Sin internet"
         else -> "Wi-Fi local activa"
     }
-    StatusPill(text, Icons.Default.Wifi, if (network.wifi) NeonCyan else Warning)
+    StatusPill(text, melIcon(R.drawable.mel_icon_wifi), if (network.wifi) NeonCyan else Warning)
 }

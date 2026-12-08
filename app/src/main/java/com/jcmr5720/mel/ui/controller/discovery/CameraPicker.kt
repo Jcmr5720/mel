@@ -72,7 +72,7 @@ internal fun CameraPicker(
         }
     }
 
-    LaunchedEffect(nsd, searchRevision) {
+    LaunchedEffect(nsd, searchRevision, network.wifi, network.address) {
         searching = true
         nsd.stopDiscovery()
         cameras.clear()
@@ -115,8 +115,8 @@ internal fun CameraPicker(
 
     Column(modifier.fillMaxSize().background(DarkBg).padding(horizontal = 16.dp)) {
         MelHeader("Control remoto", onBack) {
-            IconButton(onClick = { help = true }) { Icon(Icons.Default.Info, "Ayuda", tint = TextSecondary) }
-            IconButton(onClick = { searchRevision++ }) { Icon(Icons.Default.Refresh, "Buscar nuevamente", tint = NeonCyan) }
+            IconButton(onClick = { help = true }) { Icon(melIcon(R.drawable.mel_icon_info), "Ayuda", tint = TextSecondary) }
+            IconButton(onClick = { searchRevision++ }) { Icon(melIcon(R.drawable.mel_icon_refresh), "Buscar nuevamente", tint = NeonCyan) }
         }
         if (state == ControllerConnection.ConnectionState.Connecting) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -147,7 +147,7 @@ internal fun CameraPicker(
                 item {
                     val error = state as? ControllerConnection.ConnectionState.Error
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(if (error != null || cameras.isEmpty()) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                        Icon(if (error != null || cameras.isEmpty()) melIcon(R.drawable.mel_icon_warning) else Icons.Default.CheckCircle,
                             null, tint = if (error != null || cameras.isEmpty()) Warning else NeonCyan, modifier = Modifier.padding(top = 3.dp).size(25.dp))
                         Column(Modifier.weight(1f)) {
                             Text(error?.message ?: when {
@@ -163,7 +163,7 @@ internal fun CameraPicker(
                 }
                 item {
                     MelPrimaryButton("Buscar cámaras",
-                        Icons.Default.Refresh, onClick = { searchRevision++ })
+                        melIcon(R.drawable.mel_icon_refresh), onClick = { searchRevision++ })
                 }
                 // Retain fresh PIN + physical certificate verification; a stored token never
                 // bypasses the pinned TLS handshake.
@@ -194,7 +194,7 @@ internal fun CameraPicker(
                     HorizontalDivider(Modifier.padding(vertical = 8.dp), color = GlassBorder)
                     OutlinedButton(onClick = { manual = !manual }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                         shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, GlassBorder)) {
-                        Icon(Icons.Default.AccountTree, null, tint = TextSecondary)
+                        Icon(melIcon(R.drawable.mel_icon_manual), null, tint = TextSecondary)
                         Spacer(Modifier.width(12.dp))
                         Text("Conectar por IP", color = TextPrimary, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(6.dp))
@@ -233,7 +233,7 @@ private fun CameraRow(camera: DiscoveredCamera, paired: Boolean, enabled: Boolea
                 Text((if (paired) "Vinculada · " else "") + "${camera.ip}:${camera.port}",
                     style = MaterialTheme.typography.bodySmall, color = TextSecondary)
             }
-            Icon(Icons.Default.KeyboardArrowRight, null, tint = if (enabled) NeonCyan else TextSecondary)
+            Icon(melIcon(R.drawable.mel_icon_chevron), null, tint = if (enabled) NeonCyan else TextSecondary)
         }
     }
 }

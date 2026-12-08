@@ -1,5 +1,7 @@
 package com.jcmr5720.mel.ui.gallery
 
+import com.jcmr5720.mel.ui.components.melIcon
+import com.jcmr5720.mel.R
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -75,9 +77,9 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
 
     Column(modifier.fillMaxSize().background(DarkBg)) {
         MelHeader("Galería", onBackClick, Modifier.padding(horizontal = 14.dp)) {
-            IconButton(onClick = { showInstructions = true }) { Icon(Icons.Default.Info, "Ayuda", tint = TextPrimary) }
+            IconButton(onClick = { showInstructions = true }) { Icon(melIcon(R.drawable.mel_icon_info), "Ayuda", tint = TextPrimary) }
             IconButton(onClick = { controllerConnection.requestGallery() }, enabled = connected && !isDownloading && !loading) {
-                Icon(Icons.Default.Refresh, "Actualizar", tint = NeonCyan)
+                Icon(melIcon(R.drawable.mel_icon_refresh), "Actualizar", tint = NeonCyan)
             }
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp)) {
@@ -96,7 +98,7 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${filteredFiles.size} archivos", color = TextSecondary, modifier = Modifier.weight(1f))
             IconButton(onClick = { newestFirst = !newestFirst }) {
-                Icon(Icons.Default.Sort, if (newestFirst) "Ordenar antiguos primero" else "Ordenar recientes primero")
+                Icon(melIcon(R.drawable.mel_icon_sort), if (newestFirst) "Ordenar antiguos primero" else "Ordenar recientes primero")
             }
         }
         if (!connected || error) {
@@ -111,7 +113,7 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
         } else if (filteredFiles.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Icon(Icons.Default.PhotoLibrary, null, tint = GlassBorder, modifier = Modifier.size(64.dp))
+                    Icon(melIcon(R.drawable.mel_icon_photo_library), null, tint = GlassBorder, modifier = Modifier.size(64.dp))
                     Text(if (!connected) "No hay conexión" else if (error) "Intenta actualizar" else "Sin archivos", color = TextSecondary)
                 }
             }

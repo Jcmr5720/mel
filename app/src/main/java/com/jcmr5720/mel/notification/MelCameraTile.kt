@@ -37,10 +37,17 @@ class MelCameraTile : TileService() {
                 )
                 startActivityAndCollapse(pi)
             } else {
-                @Suppress("DEPRECATION")
-                startActivityAndCollapse(launch)
+                collapseLegacy(launch)
             }
         }
+    }
+
+    // Android 10–13 expose only the Intent overload. The call is guarded
+    // both at its caller and here; Android 14+ always uses PendingIntent.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
+    @Suppress("DEPRECATION")
+    private fun collapseLegacy(intent: Intent) {
+        if (Build.VERSION.SDK_INT < 34) startActivityAndCollapse(intent)
     }
 
     private fun refreshTile() {
