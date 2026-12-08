@@ -27,7 +27,7 @@ jobs:
       - name: Compilar y ejecutar pruebas
         env:
           MEL_USE_CENTRAL_MIRROR: ${{ github.ref_name == 'feature/mel-2.0-redesign' }}
-        run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --continue
+        run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease --continue
       - name: Mostrar diagnóstico lint
         if: always()
         run: |
@@ -47,9 +47,16 @@ jobs:
         with:
           name: Mel-debug
           path: app/build/outputs/apk/debug/*.apk
+      - name: Conservar candidato de distribución sin firmar
+        if: github.ref_name == 'feature/mel-2.0-redesign' && success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Mel-Release-Candidato-Sin-Firmar
+          path: app/build/outputs/apk/release/Mel.apk
+          if-no-files-found: error
       - name: Certificación Compose y capturas en un emulador
         if: github.ref_name == 'feature/mel-2.0-redesign' && success()
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           python -m venv /tmp/mel-visual-venv
           source /tmp/mel-visual-venv/bin/activate
