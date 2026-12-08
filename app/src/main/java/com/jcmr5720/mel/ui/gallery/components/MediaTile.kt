@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.media.GalleryFile
 import com.jcmr5720.mel.theme.*
-import com.jcmr5720.mel.ui.gallery.formatFileSize
+import com.jcmr5720.mel.ui.gallery.durationLabel
 
 @Composable
 internal fun MediaTile(
@@ -30,9 +30,8 @@ internal fun MediaTile(
         modifier = Modifier
             .fillMaxWidth()
             .aspectRatio(1f)
-            .clip(RoundedCornerShape(16.dp))
-            .border(BorderStroke(1.dp, GlassBorder), RoundedCornerShape(16.dp))
-            .background(if (isVideo) NeonPurple.copy(alpha = 0.12f) else NeonCyan.copy(alpha = 0.12f))
+
+            .background(GlassBg)
             .clickable(enabled = enabled, onClick = onDownload)
     ) {
         if (thumbnail != null) {
@@ -51,29 +50,17 @@ internal fun MediaTile(
             )
         }
 
-        // Only file size and media type are visible over the thumbnail.
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .fillMaxWidth()
-                .background(Color.Black.copy(alpha = 0.55f))
-                .padding(horizontal = 6.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-            verticalAlignment = Alignment.CenterVertically
+        if (isVideo) Row(
+            Modifier.align(Alignment.BottomStart).padding(6.dp).clip(RoundedCornerShape(16.dp))
+                .background(Color.Black.copy(alpha = .75f)).padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(if (isVideo) Icons.Default.Videocam else Icons.Default.Image,
-                contentDescription = if (isVideo) "Video" else "Foto",
-                tint = Color.White, modifier = Modifier.size(14.dp))
-            Text(
-                text = formatFileSize(file.size),
-                color = TextSecondary,
-                fontSize = 10.sp,
-                maxLines = 1
-            )
+            Icon(Icons.Default.PlayArrow, "Video", tint = Color.White, modifier = Modifier.size(14.dp))
+            Text(file.durationMillis?.let(::durationLabel) ?: "Video", color = TextPrimary, fontSize = 11.sp)
         }
 
         // Status badge
-        Box(
+        if (downloading || downloaded) Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .padding(6.dp)

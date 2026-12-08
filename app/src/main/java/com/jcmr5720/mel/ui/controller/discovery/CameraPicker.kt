@@ -2,6 +2,11 @@ package com.jcmr5720.mel.ui.controller.discovery
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.jcmr5720.mel.R
+import com.jcmr5720.mel.ui.components.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -37,10 +42,11 @@ internal fun CameraPicker(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val nsd = remember { NsdHelper(context) }
+    val network = rememberLocalNetwork()
+    val nsd = remember { NsdHelper(context.applicationContext) }
     val cameras = remember { mutableStateListOf<DiscoveredCamera>() }
     var selected by remember { mutableStateOf<DiscoveredCamera?>(null) }
-    var message by remember { mutableStateOf("Buscando cámaras…") }
+    var searching by remember { mutableStateOf(true) }
     var pin by remember { mutableStateOf("") }
     var fingerprint by remember { mutableStateOf("") }
     val validPairing = pin.matches(Regex("[0-9]{6}")) && CertificatePin.normalize(fingerprint) != null
@@ -50,13 +56,13 @@ internal fun CameraPicker(
     var searchRevision by remember { mutableIntStateOf(0) }
 
     DisposableEffect(nsd) {
-        nsd.onDiscoveryStarted = { message = "Buscando cámaras…" }
+        nsd.onDiscoveryStarted = { searching = true }
         nsd.onServiceResolved = { name, ip, port ->
             cameras.removeAll { it.name == name }
             cameras.add(DiscoveredCamera(name, ip, port))
         }
         nsd.onServiceLost = { name -> cameras.removeAll { it.name == name } }
-        nsd.onError = { message = "$it. Revisa el Wi-Fi." }
+        nsd.onError = { searching = false }
         onDispose {
             nsd.stopDiscovery()
             nsd.onDiscoveryStarted = null
@@ -67,14 +73,17 @@ internal fun CameraPicker(
     }
 
     LaunchedEffect(nsd, searchRevision) {
+        searching = true
         nsd.stopDiscovery()
         cameras.clear()
         delay(250)
         nsd.discoverServices()
         while (true) {
-            delay(9000)
+            delay(3500)
+            searching = false
+            delay(5500)
             if (cameras.isEmpty()) {
-                message = "Buscando de nuevo…"
+                searching = true
                 nsd.stopDiscovery()
                 delay(250)
                 nsd.discoverServices()
@@ -88,7 +97,7 @@ internal fun CameraPicker(
         val preferred = PairingStore.preferredDevice(context) ?: return@LaunchedEffect
         if (PairingStore.tokenFor(context, preferred) == null) return@LaunchedEffect
         val target = cameras.firstOrNull { it.name == preferred }
-            ?: PairingStore.endpointFor(context, preferred)?.let { DiscoveredCamera(preferred, it.first, it.second) }
+            ?: (if (preferred.startsWith("Mel manual (")) PairingStore.endpointFor(context, preferred)?.let { DiscoveredCamera(preferred, it.first, it.second) } else null)
             ?: return@LaunchedEffect
         delay(ReconnectPolicy.nextDelayMillis(retries) ?: return@LaunchedEffect)
         if (!connection.canAutoReconnect) return@LaunchedEffect
@@ -121,44 +130,59 @@ internal fun CameraPicker(
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(top = 12.dp, bottom = 20.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp)
             ) {
                 item {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Wifi, null, tint = NeonCyan, modifier = Modifier.size(18.dp))
-                        Text((state as? ControllerConnection.ConnectionState.Error)?.message
-                            ?: if (cameras.isEmpty()) message else "${cameras.size} disponibles",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (state is ControllerConnection.ConnectionState.Error) SignalRed else TextSecondary)
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        MelConnectionStatus(network)
+                        HorizontalDivider(Modifier.padding(vertical = 14.dp), color = GlassBorder)
+                        Text("Conecta tu cámara", fontWeight = FontWeight.Bold, fontSize = 28.sp, textAlign = TextAlign.Center)
+                        Text("Abre Mel en el otro teléfono y selecciona Usar como cámara.",
+                            fontSize = 16.sp, color = TextSecondary, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(top = 7.dp, start = 22.dp, end = 22.dp))
+                        OpticalArtwork(R.drawable.mel_pairing, Modifier.fillMaxWidth().height(178.dp), .95f)
                     }
                 }
-                // Always let a user re-enter a PIN if a stored pairing was revoked.
+                item {
+                    val error = state as? ControllerConnection.ConnectionState.Error
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(if (error != null || cameras.isEmpty()) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                            null, tint = if (error != null || cameras.isEmpty()) Warning else NeonCyan, modifier = Modifier.padding(top = 3.dp).size(25.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(error?.message ?: when {
+                                cameras.isNotEmpty() -> "${cameras.size} cámaras disponibles"
+                                searching -> "Buscando cámaras…"
+                                else -> "No encontramos cámaras"
+                            }, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            Text(if (!network.wifi) "Conecta ambos teléfonos a la misma red."
+                                else "Comprueba que ambos teléfonos estén en la misma red Wi-Fi.",
+                                color = TextSecondary, fontSize = 15.sp)
+                        }
+                    }
+                }
+                item {
+                    MelPrimaryButton("Buscar cámaras",
+                        Icons.Default.Refresh, onClick = { searchRevision++ })
+                }
+                // Retain fresh PIN + physical certificate verification; a stored token never
+                // bypasses the pinned TLS handshake.
                 if (manual || cameras.isEmpty() || cameras.any { PairingStore.tokenFor(context, it.name) == null } ||
                     state is ControllerConnection.ConnectionState.Error) {
                     item {
-                        OutlinedTextField(pin, { pin = it.filter(Char::isDigit).take(6) },
-                            label = { Text("PIN de 6 dígitos") },
-                            leadingIcon = { Icon(Icons.Default.Lock, null) },
-                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(fingerprint, { fingerprint = it.filter { c -> c.isWhitespace() || c == '-' || c.uppercaseChar() in "0123456789ABCDEF" }.take(42) },
-                            label = { Text("Huella segura (32 caracteres)") },
-                            supportingText = { Text("Cópiala de la pantalla de la cámara.") },
-                            leadingIcon = { Icon(Icons.Default.VerifiedUser, null) },
-                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                            modifier = Modifier.fillMaxWidth())
-                    }
-                }
-                if (cameras.isEmpty()) {
-                    item {
-                        Column(Modifier.fillMaxWidth().padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                            Box(Modifier.size(64.dp).background(GlassBg, CircleShape), contentAlignment = Alignment.Center) {
-                                Icon(Icons.Default.CameraAlt, null, tint = NeonCyan, modifier = Modifier.size(28.dp))
-                            }
+                        HorizontalDivider(Modifier.padding(vertical = 6.dp), color = GlassBorder)
+                        Text("PIN de conexión", fontWeight = FontWeight.Bold, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text("Escribe el código de 6 dígitos del otro teléfono.", color = TextSecondary,
+                            fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp, bottom = 12.dp))
+                        MelPinInput(pin) { pin = it }
+                        if (pin.length == 6) {
                             Spacer(Modifier.height(10.dp))
-                            Text("Sin cámaras", style = MaterialTheme.typography.titleMedium)
-                            Text("Activa Mel en el otro teléfono.", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                            OutlinedTextField(fingerprint, { fingerprint = it.filter { c -> c.isWhitespace() || c == '-' || c.uppercaseChar() in "0123456789ABCDEF" }.take(42) },
+                                label = { Text("Huella segura TLS") },
+                                supportingText = { Text("Comprueba los 32 caracteres en la pantalla de la cámara.") },
+                                leadingIcon = { Icon(Icons.Default.VerifiedUser, null) },
+                                singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                                modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
@@ -167,8 +191,12 @@ internal fun CameraPicker(
                     CameraRow(camera, paired, validPairing || paired) { connect(camera) }
                 }
                 item {
-                    OutlinedButton(onClick = { manual = !manual }, modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, GlassBorder)) {
-                        Text("Conectar por IP")
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp), color = GlassBorder)
+                    OutlinedButton(onClick = { manual = !manual }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        shape = RoundedCornerShape(10.dp), border = BorderStroke(1.dp, GlassBorder)) {
+                        Icon(Icons.Default.AccountTree, null, tint = TextSecondary)
+                        Spacer(Modifier.width(12.dp))
+                        Text("Conectar por IP", color = TextPrimary, modifier = Modifier.weight(1f))
                         Spacer(Modifier.width(6.dp))
                         Icon(if (manual) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                             if (manual) "Ocultar acceso manual" else "Mostrar acceso manual")

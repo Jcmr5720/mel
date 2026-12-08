@@ -104,3 +104,8 @@ Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. Co
 ## Créditos y licencia
 
 MEL deriva de [landontowers/RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo [GNU GPL-3.0](LICENSE). Atribuciones y modificaciones: [NOTICE.md](NOTICE.md). Diseño inspirado en [Jetpack Compose Samples](https://github.com/android/compose-samples) y [Now in Android](https://github.com/android/nowinandroid), con componentes propios, sin copiar recursos gráficos de terceros.
+
+
+## MEL 2.0 (rama de desarrollo)
+
+El rediseño tiene una interfaz OLED con recursos ópticos propios y mantiene el transporte TLS autenticado. Consulta [el contrato visual y la certificación](docs/design/README.md). Las cinco imágenes de esa carpeta son propuestas, no capturas del producto compilado.

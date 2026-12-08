@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -14,20 +13,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.SettingsRemote
-import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.sp
+import com.jcmr5720.mel.R
+import com.jcmr5720.mel.ui.components.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -37,7 +30,6 @@ import androidx.navigation3.runtime.NavKey
 import com.jcmr5720.mel.CameraMode
 import com.jcmr5720.mel.ControllerMode
 import com.jcmr5720.mel.theme.*
-import com.jcmr5720.mel.ui.components.StatusPill
 
 @Composable
 fun MainScreen(
@@ -45,24 +37,6 @@ fun MainScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val cameraPermissions = remember {
-        buildList {
-            add(Manifest.permission.CAMERA)
-            add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-    }
-    val cameraPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) {
-        // Solo la cámara es obligatoria para las fotografías.
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED) {
-            onItemClick(CameraMode)
-        }
-    }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) {
@@ -73,11 +47,7 @@ fun MainScreen(
         DashboardScreen(onItemClick = { destination ->
             when {
                 destination == CameraMode -> {
-                    val missing = cameraPermissions.filter {
-                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
-                    }
-                    if (missing.isEmpty()) onItemClick(CameraMode)
-                    else cameraPermissionLauncher.launch(missing.toTypedArray())
+                    onItemClick(CameraMode)
                 }
                 destination == ControllerMode &&
                     Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -113,107 +83,48 @@ fun PermissionRequiredScreen(
 }
 
 @Composable
-fun DashboardScreen(
-    onItemClick: (NavKey) -> Unit,
-    modifier: Modifier = Modifier
-) {
+fun DashboardScreen(onItemClick: (NavKey) -> Unit, modifier: Modifier = Modifier) {
+    val network = rememberLocalNetwork()
     BoxWithConstraints(modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = maxHeight)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Column(
-                modifier = Modifier.widthIn(max = 440.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                LensMark()
-                Spacer(Modifier.height(16.dp))
-                Text("Mel", style = MaterialTheme.typography.headlineLarge, color = TextPrimary)
-                Text("Cámara remota", style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                Spacer(Modifier.height(12.dp))
-                StatusPill("Wi-Fi local · Sin internet", Icons.Default.Wifi, NeonCyan)
-                Spacer(Modifier.height(32.dp))
-                RoleCard(
-                    title = "Usar como cámara",
-                    description = "Captura",
-                    icon = Icons.Default.CameraAlt,
-                    accentColor = NeonCyan,
-                    onClick = { onItemClick(CameraMode) }
-                )
-                Spacer(Modifier.height(12.dp))
-                RoleCard(
-                    title = "Controlar cámara",
-                    description = "Control remoto",
-                    icon = Icons.Default.SettingsRemote,
-                    accentColor = NeonPurple,
-                    onClick = { onItemClick(ControllerMode) }
-                )
+        val compact = maxHeight < 620.dp
+        val artworkHeight = if (compact) 170.dp else (maxHeight * .30f).coerceAtMost(245.dp)
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(if (compact) 8.dp else 36.dp))
+            OpticalArtwork(R.drawable.mel_mark, Modifier.fillMaxWidth().height(artworkHeight), .60f)
+            Text("Mel", fontSize = 50.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
+            Text("Cámara remota", fontSize = 18.sp, color = TextSecondary)
+            Spacer(Modifier.height(16.dp))
+            MelConnectionStatus(network, detailed = true)
+            Spacer(Modifier.height(if (compact) 22.dp else 38.dp))
+            Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                MelActionCard("Usar como cámara", "Captura fotos y videos", R.drawable.mel_icon_camera, true) {
+                    onItemClick(CameraMode)
+                }
+                MelActionCard("Controlar cámara", "Maneja otro dispositivo", R.drawable.mel_icon_remote, false) {
+                    onItemClick(ControllerMode)
+                }
             }
+            Spacer(Modifier.height(24.dp))
         }
     }
 }
 
 @Composable
-private fun LensMark() {
-    Canvas(Modifier.size(104.dp)) {
-        val center = Offset(size.width / 2, size.height / 2)
-        val unit = size.minDimension
-        drawRoundRect(
-            brush = Brush.linearGradient(listOf(GlassBg, DarkBg)),
-            cornerRadius = CornerRadius(unit * 0.26f)
-        )
-        drawRoundRect(
-            color = GlassBorder,
-            topLeft = Offset(1f, 1f),
-            size = Size(size.width - 2f, size.height - 2f),
-            cornerRadius = CornerRadius(unit * 0.26f),
-            style = Stroke(1.dp.toPx())
-        )
-        drawCircle(NeonCyan.copy(alpha = 0.16f), unit * 0.33f, center)
-        drawCircle(NeonCyan, unit * 0.29f, center, style = Stroke(2.dp.toPx()))
-        drawCircle(NeonCyan.copy(alpha = 0.32f), unit * 0.19f, center, style = Stroke(5.dp.toPx()))
-        drawCircle(DarkBg, unit * 0.13f, center)
-        drawCircle(TextPrimary.copy(alpha = 0.75f), unit * 0.045f, center - Offset(unit * .06f, unit * .06f))
-        drawCircle(NeonPurple, unit * 0.043f, Offset(unit * 0.81f, unit * 0.19f))
-    }
-}
-
-@Composable
-fun RoleCard(
-    title: String,
-    description: String,
-    icon: ImageVector,
-    accentColor: Color,
-    onClick: () -> Unit
-) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 92.dp),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = GlassBg, contentColor = TextPrimary),
-        border = androidx.compose.foundation.BorderStroke(1.dp, GlassBorder)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Box(
-                Modifier.size(56.dp).background(accentColor.copy(alpha = 0.14f), RoundedCornerShape(17.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(28.dp))
-            }
+private fun MelActionCard(title: String, description: String, icon: Int, primary: Boolean, onClick: () -> Unit) {
+    Card(onClick = onClick, modifier = Modifier.fillMaxWidth().heightIn(min = 96.dp),
+        shape = RoundedCornerShape(23.dp),
+        colors = CardDefaults.cardColors(containerColor = if (primary) MintSurface else GlassBg, contentColor = TextPrimary),
+        border = androidx.compose.foundation.BorderStroke(1.5.dp, if (primary) NeonCyan else GlassBorder)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 23.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Icon(painterResource(icon), null, Modifier.size(42.dp), tint = NeonCyan)
+            Box(Modifier.width(1.dp).height(40.dp).background(GlassBorder))
             Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(description, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                Text(description, fontSize = 15.sp, color = TextSecondary)
             }
-            Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = accentColor)
+            Icon(Icons.Default.KeyboardArrowRight, null, tint = NeonCyan)
         }
     }
 }

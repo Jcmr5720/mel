@@ -9,7 +9,7 @@ import java.io.OutputStream
 
 /** Publishes a MediaStore item only after every byte has been received. */
 internal class DownloadStore(private val context: Context) {
-    fun save(name: String, write: (OutputStream) -> Unit) {
+    fun save(name: String, write: (OutputStream) -> Unit): android.net.Uri {
         require(WireProtocol.validMediaName(name))
         val mime = when (name.substringAfterLast('.', "").lowercase()) {
             "mp4" -> "video/mp4"
@@ -35,5 +35,6 @@ internal class DownloadStore(private val context: Context) {
             runCatching { resolver.delete(uri, null, null) }
             throw e
         }
+        return uri
     }
 }

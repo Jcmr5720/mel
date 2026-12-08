@@ -44,6 +44,8 @@ class ControllerConnection(context: Context) {
     val viewfinderState = remote.viewfinder.asStateFlow()
     val cameraStatus = remote.cameraStatus.asStateFlow()
     val isRecording = remote.isRecording.asStateFlow()
+    val recordingSeconds = remote.recordingSeconds.asStateFlow()
+    val aspect = remote.aspect.asStateFlow()
     val availableCameras = remote.availableCameras.asStateFlow()
     val activeCameraIndex = remote.activeCameraIndex.asStateFlow()
     val zoomLimits = remote.zoomLimits.asStateFlow()
@@ -54,6 +56,9 @@ class ControllerConnection(context: Context) {
     val batteryLevel = remote.batteryLevel.asStateFlow()
     val isCharging = remote.isCharging.asStateFlow()
     val diskSpace = remote.diskSpace.asStateFlow()
+    val galleryLoading = remote.galleryLoading.asStateFlow()
+    val galleryError = remote.galleryError.asStateFlow()
+    private var galleryTimeout: Job? = null
     val galleryFiles = remote.galleryFiles.asStateFlow()
     val galleryThumbnails = remote.galleryThumbnails.asStateFlow()
     val exposureRange = remote.exposureRange.asStateFlow()
@@ -132,9 +137,13 @@ class ControllerConnection(context: Context) {
                 s.getOutputStream().apply { write("$auth\n".toByteArray(Charsets.UTF_8)); flush() }
                 readFrames(s, id, name, ip, port, usingPin, trustedFingerprint)
             } catch (_: SSLHandshakeException) {
-                if (isCurrent(s, id)) failSession(s, id, "Identidad TLS no verificada. Comprueba la huella y la versión.", retryable = false)
+                if (isCurrent(s, id)) failSession(s, id, "No pudimos verificar la identidad del dispositivo", retryable = false)
+            } catch (_: java.net.SocketTimeoutException) {
+                if (isCurrent(s, id)) failSession(s, id, "La cámara está tardando en responder")
             } catch (e: Exception) {
-                if (isCurrent(s, id)) failSession(s, id, "No se pudo conectar con la cámara")
+                val message = if (_connectionStatus.value == ConnectionState.Connected)
+                    "Se perdió la conexión con la cámara" else "No pudimos conectar con la cámara"
+                if (isCurrent(s, id)) failSession(s, id, message)
             } finally {
                 synchronized(this@ControllerConnection) {
                     if (isCurrent(s, id)) {
@@ -173,7 +182,7 @@ class ControllerConnection(context: Context) {
                                         val reason = when (message) {
                                             "AUTH_LOCKED" -> "Demasiados intentos. Espera un minuto."
                                             "AUTH_REQUIRED" -> "La cámara requiere autorización."
-                                            else -> "PIN o autorización incorrectos."
+                                            else -> if (usingPin) "El código ingresado no es correcto" else "Vuelve a vincular la cámara."
                                         }
                                         failSession(s, id, reason, retryable = false)
                                         false
@@ -214,7 +223,7 @@ class ControllerConnection(context: Context) {
                         _downloadState.value = DownloadState.Receiving(frame.name, 0f)
                     }
                     // If saving fails, close the stream — the unread bytes must not be parsed as headers.
-                    downloads.save(frame.name) { output ->
+                    val savedUri = downloads.save(frame.name) { output ->
                         reader.copyFile(frame, output) { received ->
                             synchronized(this) {
                                 if (!isCurrent(s, id)) throw IOException("Descarga cancelada")
@@ -224,7 +233,7 @@ class ControllerConnection(context: Context) {
                         }
                     }
                     synchronized(this) {
-                        if (isCurrent(s, id)) _downloadState.value = DownloadState.Succeeded(frame.name)
+                        if (isCurrent(s, id)) _downloadState.value = DownloadState.Succeeded(frame.name, savedUri)
                     }
                 }
             }
@@ -244,6 +253,7 @@ class ControllerConnection(context: Context) {
         generation++
         zoomJob?.cancel()
         downloadTimeout?.cancel()
+        galleryTimeout?.cancel()
         failDownload(reason)
         val old = socket
         socket = null
@@ -298,6 +308,28 @@ class ControllerConnection(context: Context) {
     fun takePhoto(seconds: Int) {
         CameraControls.safeTimer(seconds)?.let {
             sendCommand(if (it == 0) "TAKE_PHOTO" else "TAKE_PHOTO_DELAY:$it")
+        }
+    }
+
+    @Synchronized fun requestGallery() {
+        if (remote.galleryLoading.value) return
+        remote.galleryError.value = false
+        remote.galleryLoading.value = true
+        if (!sendCommand("GET_GALLERY")) {
+            remote.galleryLoading.value = false
+            remote.galleryError.value = true
+            return
+        }
+        galleryTimeout?.cancel()
+        val id = generation
+        galleryTimeout = scope.launch {
+            delay(12_000)
+            synchronized(this@ControllerConnection) {
+                if (generation == id && remote.galleryLoading.value) {
+                    remote.galleryLoading.value = false
+                    remote.galleryError.value = true
+                }
+            }
         }
     }
 

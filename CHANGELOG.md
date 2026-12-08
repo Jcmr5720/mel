@@ -1,3 +1,11 @@
+# 2.0.0 (en desarrollo; no publicado)
+
+- Identidad óptica MEL, inicio OLED, activación explícita, vinculación con seis casillas y huella TLS.
+- Visor profesional, zoom según hardware, compensación, cuadrícula, enfoque táctil, modo foto/video y duración real.
+- Galería de tres columnas, fecha y duración de los archivos, ordenamiento y descarga de originales.
+- Reconexión mDNS sin reutilizar puertos caducados, estado de Wi-Fi real y mensajes claros.
+- Pendiente certificación física y visual antes de publicar.
+
 # Changelog
 
 ## 1.4.0

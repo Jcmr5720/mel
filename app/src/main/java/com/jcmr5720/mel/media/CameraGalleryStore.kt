@@ -10,14 +10,16 @@ import android.util.Size
 import com.jcmr5720.mel.net.protocol.WireProtocol
 import java.io.ByteArrayOutputStream
 
-internal data class CameraMedia(val name: String, val size: Long, val mime: String, val uri: Uri, val date: Long)
+internal data class CameraMedia(val name: String, val size: Long, val mime: String, val uri: Uri, val date: Long, val durationMillis: Long?)
 
 internal class CameraGalleryStore(private val resolver: ContentResolver) {
     fun list(): List<CameraMedia> {
-        val projection = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+        val columns = arrayOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.MIME_TYPE)
         val files = mutableListOf<CameraMedia>()
         for (collection in listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI)) {
+            val isVideo = collection == MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+            val projection = if (isVideo) columns + MediaStore.Video.VideoColumns.DURATION else columns
             resolver.query(collection, projection,
                 "${MediaStore.MediaColumns.RELATIVE_PATH} IN (?, ?) AND ${MediaStore.MediaColumns.IS_PENDING} = 0",
                 arrayOf("DCIM/Mel/", "DCIM/Mel"), null)?.use { cursor ->
@@ -27,7 +29,7 @@ internal class CameraGalleryStore(private val resolver: ContentResolver) {
                     val size = cursor.getLong(2)
                     if (WireProtocol.validMediaName(name) && size > 0 &&
                         (mime.startsWith("image/") || mime.startsWith("video/"))) {
-                        files.add(CameraMedia(name, size, mime, ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getLong(3)))
+                        files.add(CameraMedia(name, size, mime, ContentUris.withAppendedId(collection, cursor.getLong(0)), cursor.getLong(3), if (isVideo && !cursor.isNull(5)) cursor.getLong(5) else null))
                     }
                 }
             }

@@ -31,7 +31,7 @@ fun MelHeader(
             Icon(Icons.Default.ArrowBack, contentDescription = "Volver")
         }
         Text(
-            title, style = MaterialTheme.typography.titleLarge,
+            title, style = MaterialTheme.typography.headlineMedium,
             modifier = Modifier.weight(1f).padding(start = 6.dp)
         )
         actions()

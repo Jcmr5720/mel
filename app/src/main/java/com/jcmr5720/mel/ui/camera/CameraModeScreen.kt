@@ -1,5 +1,11 @@
 package com.jcmr5720.mel.ui.camera
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,6 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import com.jcmr5720.mel.R
+import com.jcmr5720.mel.service.DeviceTelemetry
+import com.jcmr5720.mel.ui.components.*
+import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.service.CameraService
@@ -39,6 +50,39 @@ fun CameraModeScreen(
     val clientIp by CameraService.clientIp.collectAsState()
     val isRecording by CameraService.isRecording.collectAsState()
 
+    val ready by CameraService.cameraReady.collectAsState()
+    val serviceError by CameraService.serviceError.collectAsState()
+    val network = rememberLocalNetwork()
+    var starting by remember { mutableStateOf(false) }
+    var stopping by remember { mutableStateOf(false) }
+    var permissionError by remember { mutableStateOf(false) }
+    val launchService = {
+        permissionError = false
+        starting = true
+        if (runCatching { CameraService.start(context) }.isFailure) {
+            starting = false
+            permissionError = true
+        }
+    }
+    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+            launchService()
+        else permissionError = true
+    }
+    LaunchedEffect(isRunning, ready, port, serviceError) {
+        if (isRunning && ready && port > 0 || serviceError != null) starting = false
+        if (!isRunning) stopping = false
+    }
+    LaunchedEffect(starting) {
+        if (starting) { delay(15000); starting = false }
+    }
+    val telemetry by produceState("", isRunning) {
+        while (isRunning) {
+            value = DeviceTelemetry.read(context)
+            delay(5000)
+        }
+    }
+
     Column(modifier.fillMaxSize().background(DarkBg).padding(horizontal = 16.dp)) {
         MelHeader("Cámara", onBackClick) {
             IconButton(onClick = { showInstructions = true }) {
@@ -50,28 +94,31 @@ fun CameraModeScreen(
                 .padding(top = 12.dp, bottom = 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            MelPanel {
-                val accent = if (isRunning) NeonCyan else TextSecondary
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Box(
-                        Modifier.size(60.dp).background(accent.copy(alpha = 0.12f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.PowerSettingsNew, contentDescription = null, tint = accent,
-                            modifier = Modifier.size(28.dp))
-                    }
-                    Column(Modifier.weight(1f)) {
-                        Text(if (isRunning) "Activa" else "Apagada", style = MaterialTheme.typography.headlineMedium, color = TextPrimary)
-                        if (isRunning) {
-                            Text(if (clientConnected) "Control conectado" else "En espera",
-                                style = MaterialTheme.typography.bodyMedium, color = TextSecondary)
-                        }
-                    }
-                    if (isRecording) {
-                        Icon(Icons.Default.FiberManualRecord, contentDescription = "Grabando", tint = SignalRed)
-                    }
-                }
-
+            val active = isRunning && ready && port > 0
+            val label = when {
+                stopping -> "Desactivando…"
+                starting || isRunning && !active -> "Iniciando…"
+                isRecording -> "Grabando"
+                clientConnected -> "Controlador conectado"
+                active -> "Cámara activa"
+                permissionError -> "Permiso requerido"
+                serviceError != null -> "Error de servicio"
+                else -> "Apagada"
+            }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                OpticalArtwork(if (isRunning) R.drawable.mel_lens_on else R.drawable.mel_lens_off,
+                    Modifier.fillMaxWidth().height(if (isRunning) 170.dp else 280.dp), .65f)
+                StatusPill(label, Icons.Default.FiberManualRecord,
+                    if (isRecording || serviceError != null || permissionError) SignalRed else if (active) NeonCyan else TextSecondary)
+                Spacer(Modifier.height(14.dp))
+                Text(if (active) "Tu cámara está activa" else if (starting || isRunning) "Preparando cámara" else "Cámara apagada", color = TextPrimary,
+                    fontSize = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Text(if (isRunning) "Comparte el PIN y la huella con tu controlador."
+                    else "Activa la cámara para controlarla desde otro teléfono.",
+                    color = TextSecondary, fontSize = 17.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 10.dp, start = 10.dp, end = 10.dp))
+                if (permissionError) Text("Permite el acceso a la cámara en los ajustes de Android.", color = SignalRed)
+                if (serviceError != null) Text(serviceError.orEmpty(), color = SignalRed)
             }
 
             if (isRunning) {
@@ -87,13 +134,18 @@ fun CameraModeScreen(
                     Text(if (fingerprint.isBlank()) "Preparando conexión segura…" else fingerprint.chunked(4).joinToString(" "),
                         style = MaterialTheme.typography.bodyMedium, color = NeonCyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                     HorizontalDivider(Modifier.padding(vertical = 14.dp), color = GlassBorder)
-                    InfoRow("IP", getIPAddress(true))
+                    InfoRow("IP", network.address ?: getIPAddress(true))
                     Spacer(Modifier.height(8.dp))
                     InfoRow("Puerto", if (port > 0) port.toString() else "—")
                     if (clientConnected && clientIp != null) {
                         Spacer(Modifier.height(8.dp))
                         InfoRow("Controlador", clientIp!!)
                     }
+                    Spacer(Modifier.height(8.dp))
+                    val values = telemetry.split(':', limit = 4)
+                    InfoRow("Batería", values.getOrNull(1)?.takeUnless { it == "-1" }?.let { "$it%" } ?: "—")
+                    Spacer(Modifier.height(8.dp))
+                    InfoRow("Almacenamiento", values.getOrNull(3)?.replace(" free", " libres") ?: "—")
                     Spacer(Modifier.height(8.dp))
                     InfoRow("Grabación", if (isRecording) "Grabando" else "Inactiva",
                         if (isRecording) SignalRed else TextSecondary)
@@ -113,23 +165,25 @@ fun CameraModeScreen(
             }
         }
 
-        Button(
+        MelPrimaryButton(
+            label = if (starting) "Iniciando…" else if (isRunning) "Desactivar cámara" else "Activar cámara",
+            icon = Icons.Default.PowerSettingsNew,
+            enabled = !starting && !stopping,
+            accent = if (isRunning) SignalRed else NeonCyan,
             onClick = {
-                if (isRunning) CameraService.stop(context)
-                else CameraService.start(context)
-            },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp),
-            shape = RoundedCornerShape(18.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isRunning) SignalRed else NeonCyan,
-                contentColor = DarkBg
-            )
-        ) {
-            Icon(Icons.Default.PowerSettingsNew, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (isRunning) "Desconectar cámara" else "Activar cámara", style = MaterialTheme.typography.titleMedium)
-        }
-        Spacer(Modifier.height(12.dp))
+                if (isRunning) { stopping = true; CameraService.stop(context) }
+                else {
+                    val missing = buildList {
+                        add(Manifest.permission.CAMERA)
+                        add(Manifest.permission.RECORD_AUDIO)
+                        if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+                    }.filter { ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED }
+                    if (missing.isEmpty()) launchService() else permissions.launch(missing.toTypedArray())
+                }
+            })
+        Text("La cámara solo se activa cuando tú lo decides.", color = TextSecondary,
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
     }
 
     if (confirmRevoke) {

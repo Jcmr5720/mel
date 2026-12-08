@@ -71,6 +71,8 @@ class CameraService : Service(), LifecycleOwner {
 
         // Exposing service state to Local UI
         val isRunning = MutableStateFlow(false)
+        val cameraReady = MutableStateFlow(false)
+        val serviceError = MutableStateFlow<String?>(null)
         val serverPort = MutableStateFlow(0)
         val clientConnected = MutableStateFlow(false)
         val pairingCode = MutableStateFlow("------")
@@ -105,10 +107,20 @@ class CameraService : Service(), LifecycleOwner {
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
         nsdHelper = NsdHelper(this)
         gallery = CameraGalleryStore(contentResolver)
+        cameraReady.value = false
+        serviceError.value = null
         engine = CameraEngine(this, this,
             { activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
             ::writeFrameToClient, { sendFeedbackToClient(it) },
-            { systemMessage.value = it }, { isRecording.value = it })
+            { message ->
+                systemMessage.value = message
+                if (message == "Camera bound and ready") cameraReady.value = true
+                if (message.startsWith("Camera bind error")) {
+                    cameraReady.value = false
+                    serviceError.value = "No se pudo iniciar la cámara. Revisa los permisos e inténtalo nuevamente."
+                    stopSelf()
+                }
+            }, { isRecording.value = it })
         instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
@@ -184,6 +196,7 @@ class CameraService : Service(), LifecycleOwner {
                 if (isActive && isRunning.value) {
                     Log.e(TAG, "Server socket error", e)
                     systemMessage.value = "No se pudo iniciar el servidor seguro"
+                    serviceError.value = "No se pudo iniciar la conexión segura."
                     stopSelf()
                 }
             }
@@ -343,18 +356,27 @@ class CameraService : Service(), LifecycleOwner {
             command == "STOP_RECORDING" -> onCameraThread(socket) { engine.stopRecording() }
             command == "PAUSE_STREAM" -> isStreamingEnabled = false
             command == "RESUME_STREAM" -> isStreamingEnabled = true
+            command == "SET_ASPECT:4:3" || command == "SET_ASPECT:16:9" -> onCameraThread(socket) {
+                if (pendingPhoto?.isActive != true) engine.setAspect(command.endsWith("16:9"))
+            }
             command == "TOGGLE_TORCH" -> onCameraThread(socket) { engine.toggleTorch() }
             command == "GET_GALLERY" -> {
                 try {
                     val files = gallery.list()
                     gallerySnapshot = files.associateBy { it.name }
                     val message = "GALLERY_LIST:" + files.joinToString(",") { "${it.name}|${it.size}|${it.mime}" }
-                    if (message.toByteArray(Charsets.UTF_8).size <= WireProtocol.MAX_FRAME_BYTES - 7)
+                    if (message.toByteArray(Charsets.UTF_8).size <= WireProtocol.MAX_FRAME_BYTES - 7) {
                         sendFeedbackToClient(message, socket)
-                    else sendFeedbackToClient("GALLERY_LIST:", socket)
+                        // Separate additive status preserves 1.4 list compatibility.
+                        val meta = "GALLERY_META:" + files.joinToString(",") {
+                            "${it.name}|${it.date * 1000}|${it.durationMillis ?: -1}"
+                        }
+                        if (meta.toByteArray(Charsets.UTF_8).size <= WireProtocol.MAX_FRAME_BYTES - 7)
+                            sendFeedbackToClient(meta, socket)
+                    } else sendFeedbackToClient("GALLERY_ERROR", socket)
                 } catch (e: Exception) {
                     Log.w(TAG, "Gallery unavailable", e)
-                    sendFeedbackToClient("GALLERY_LIST:", socket)
+                    sendFeedbackToClient("GALLERY_ERROR", socket)
                 }
             }
             command.startsWith("GET_THUMB:") -> {
@@ -424,6 +446,7 @@ class CameraService : Service(), LifecycleOwner {
 
     override fun onDestroy() {
         isRunning.value = false
+        cameraReady.value = false
         instance = null
         MelCameraTile.notifyStateChanged(this)
         runCatching { engine.close() }.onFailure { Log.w(TAG, "Camera cleanup failed", it) }

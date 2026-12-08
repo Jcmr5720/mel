@@ -71,31 +71,18 @@ internal fun ModeSwitch(
   onModeChange: (CaptureMode) -> Unit,
   modifier: Modifier = Modifier
 ) {
-  Row(
-    modifier = modifier
-      .clip(RoundedCornerShape(50))
-      .background(GlassBg)
-      .border(1.dp, GlassBorder, RoundedCornerShape(50))
-      .alpha(if (enabled) 1f else 0.5f)
-      .padding(4.dp)
-  ) {
-    listOf(CaptureMode.PHOTO to "Foto", CaptureMode.VIDEO to "Video").forEach { (segment, label) ->
+  Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(30.dp)) {
+    listOf(CaptureMode.PHOTO to "FOTO", CaptureMode.VIDEO to "VIDEO").forEach { (segment, label) ->
       val selected = segment == mode
-      Box(
-        modifier = Modifier
-          .clip(RoundedCornerShape(50))
-          .background(if (selected) Color.White.copy(alpha = 0.16f) else Color.Transparent)
-          .semantics { this.selected = selected }
-          .clickable(enabled = enabled, role = Role.Tab) { onModeChange(segment) }
-          .heightIn(min = 44.dp).padding(horizontal = 16.dp),
-        contentAlignment = Alignment.Center
-      ) {
-        Text(
-          text = label,
-          color = if (selected) (if (segment == CaptureMode.VIDEO) SignalRed else NeonCyan) else TextSecondary,
-          fontSize = 12.sp,
-          fontWeight = FontWeight.Bold
-        )
+      Column(Modifier.semantics { this.selected = selected }
+        .clickable(enabled = enabled, role = Role.Tab) { onModeChange(segment) }
+        .heightIn(min = 48.dp).padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = if (selected) NeonCyan else TextSecondary,
+          fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.width(20.dp).height(3.dp).clip(CircleShape)
+          .background(if (selected) NeonCyan else Color.Transparent))
       }
     }
   }
@@ -120,7 +107,7 @@ internal fun ShutterButton(
   val ringColor = if (mode == CaptureMode.VIDEO) SignalRed else NeonCyan
   Box(
     modifier = Modifier
-      .size(78.dp)
+      .size(82.dp)
       .scale(pressScale)
       .clip(CircleShape)
       .background(Color.Black.copy(alpha = 0.3f))
@@ -148,7 +135,7 @@ internal fun ShutterButton(
     } else {
       Box(
         modifier = Modifier
-          .size(60.dp)
+          .size(66.dp)
           .clip(CircleShape)
           .background(if (mode == CaptureMode.VIDEO) SignalRed else Color.White)
       )

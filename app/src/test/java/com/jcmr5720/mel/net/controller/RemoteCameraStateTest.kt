@@ -47,4 +47,28 @@ class RemoteCameraStateTest {
         assertNull(DownloadState.Succeeded("a.jpg").activeName)
         assertNull(DownloadState.Failed("a.jpg", "network").activeName)
     }
+    @Test fun additiveMetadataKeepsLegacyProtocolAndValidatesNames() {
+        val state = RemoteCameraState()
+        state.applyStatus("GALLERY_LIST:a.jpg|10|image/jpeg,b.mp4|20|video/mp4")
+        state.applyStatus("GALLERY_META:b.mp4|1796660000000|18000,../x.mp4|1|6")
+        assertEquals(18000L, state.galleryFiles.value.last().durationMillis!!)
+        assertNull(state.galleryFiles.value.first().durationMillis)
+        state.applyStatus("GALLERY_ERROR")
+        assertTrue(state.galleryError.value)
+        state.applyStatus("GALLERY_LIST:")
+        assertFalse(state.galleryError.value)
+    }
+
+    @Test fun remoteAspectAndRecordingDurationResetWithSession() {
+        val state = RemoteCameraState()
+        state.applyStatus("ASPECT:16:9")
+        state.applyStatus("RECORD_STARTED")
+        state.applyStatus("RECORD_SECONDS:27")
+        assertEquals("16:9", state.aspect.value)
+        assertEquals(27L, state.recordingSeconds.value)
+        state.reset()
+        assertNull(state.aspect.value)
+        assertEquals(0L, state.recordingSeconds.value)
+        assertEquals(-1, state.batteryLevel.value)
+    }
 }

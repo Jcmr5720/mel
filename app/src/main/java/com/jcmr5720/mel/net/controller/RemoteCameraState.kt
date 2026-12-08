@@ -12,6 +12,8 @@ internal class RemoteCameraState {
     val viewfinder = MutableStateFlow<Bitmap?>(null)
     val cameraStatus = MutableStateFlow("Idle")
     val isRecording = MutableStateFlow(false)
+    val recordingSeconds = MutableStateFlow(0L)
+    val aspect = MutableStateFlow<String?>(null)
     val availableCameras = MutableStateFlow<List<String>>(emptyList())
     val activeCameraIndex = MutableStateFlow(0)
     val zoomLimits = MutableStateFlow(1f to 1f)
@@ -19,9 +21,11 @@ internal class RemoteCameraState {
     val zoomPresets = MutableStateFlow<List<Float>>(emptyList())
     val cameraRotation = MutableStateFlow(0)
     val isTorchOn = MutableStateFlow(false)
-    val batteryLevel = MutableStateFlow(100)
+    val batteryLevel = MutableStateFlow(-1)
     val isCharging = MutableStateFlow(false)
     val diskSpace = MutableStateFlow("")
+    val galleryLoading = MutableStateFlow(false)
+    val galleryError = MutableStateFlow(false)
     val galleryFiles = MutableStateFlow<List<GalleryFile>>(emptyList())
     val galleryThumbnails = MutableStateFlow<Map<String, Bitmap>>(emptyMap())
     val exposureRange = MutableStateFlow(0 to 0)
@@ -33,6 +37,8 @@ internal class RemoteCameraState {
         viewfinder.value = null
         cameraStatus.value = "Idle"
         isRecording.value = false
+        recordingSeconds.value = 0L
+        aspect.value = null
         availableCameras.value = emptyList()
         activeCameraIndex.value = 0
         zoomLimits.value = 1f to 1f
@@ -40,9 +46,11 @@ internal class RemoteCameraState {
         zoomPresets.value = emptyList()
         cameraRotation.value = 0
         isTorchOn.value = false
-        batteryLevel.value = 100
+        batteryLevel.value = -1
         isCharging.value = false
         diskSpace.value = ""
+        galleryLoading.value = false
+        galleryError.value = false
         galleryFiles.value = emptyList()
         galleryThumbnails.value = emptyMap()
         exposureRange.value = 0 to 0
@@ -108,12 +116,13 @@ internal class RemoteCameraState {
             "TORCH_STATE" -> isTorchOn.value = value == "true"
             "TELEMETRY" -> {
                 val parts = value.split(':', limit = 3)
-                batteryLevel.value = (parts.getOrNull(0)?.toIntOrNull() ?: 100).coerceIn(0, 100)
+                batteryLevel.value = (parts.getOrNull(0)?.toIntOrNull() ?: -1).coerceIn(-1, 100)
                 isCharging.value = parts.getOrNull(1) == "true"
                 diskSpace.value = parts.getOrNull(2) ?: ""
             }
             "GALLERY_LIST" -> {
-                galleryThumbnails.value = emptyMap()
+                galleryLoading.value = false
+                galleryError.value = false
                 galleryFiles.value = value.split(',').mapNotNull { raw ->
                     val parts = raw.split('|')
                     if (parts.size != 3) return@mapNotNull null
@@ -122,10 +131,27 @@ internal class RemoteCameraState {
                         (mime.startsWith("image/") || mime.startsWith("video/")))
                         GalleryFile(name, size, mime) else null
                 }.distinctBy { it.name }
+                val names = galleryFiles.value.mapTo(hashSetOf()) { it.name }
+                galleryThumbnails.value = galleryThumbnails.value.filterKeys { it in names }
             }
+            "GALLERY_META" -> {
+                val metadata = value.split(',').mapNotNull { entry ->
+                    val parts = entry.split('|')
+                    if (parts.size != 3 || !WireProtocol.validMediaName(parts[0])) return@mapNotNull null
+                    val date = parts[1].toLongOrNull()?.takeIf { it in 0..4102444800000L }
+                    val duration = parts[2].toLongOrNull()?.takeIf { it >= 0 }
+                    parts[0] to (date to duration)
+                }.toMap()
+                galleryFiles.value = galleryFiles.value.map { file ->
+                    metadata[file.name]?.let { file.copy(dateMillis = it.first, durationMillis = it.second) } ?: file
+                }
+            }
+            "GALLERY_ERROR" -> { galleryLoading.value = false; galleryError.value = true }
+            "ASPECT" -> if (value in listOf("4:3", "16:9")) aspect.value = value else Unit
+            "RECORD_SECONDS" -> value.toLongOrNull()?.takeIf { it >= 0 }?.let { recordingSeconds.value = it }
             "RECORD_STARTED" -> { isRecording.value = true; cameraStatus.value = message }
             "RECORD_FINISHED", "RECORD_ERROR", "RECORD_IDLE" -> {
-                isRecording.value = false; cameraStatus.value = message
+                isRecording.value = false; recordingSeconds.value = 0; cameraStatus.value = message
             }
             else -> cameraStatus.value = message
         }

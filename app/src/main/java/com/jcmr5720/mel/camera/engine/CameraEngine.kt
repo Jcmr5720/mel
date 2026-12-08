@@ -37,12 +37,26 @@ internal class CameraEngine(
     private var camera: Camera? = null
     private var activeRecording: Recording? = null
     private var recordingStarted = false
+    private var lastRecordingSecond = -1L
     private var stopping = false
     private var activeCameraIndex = 0
     private var isFlashEnabled = false
     private var closed = false
     private var lastFrameEncodeMs = 0L
-    val isBusy: Boolean get() = activeRecording != null
+    private var capturingPhoto = false
+    private var binding = false
+    private var wideFrame = false
+    private var lastWorkingWideFrame = false
+    val isBusy: Boolean get() = activeRecording != null || capturingPhoto || binding
+    private val aspectStrategy get() = if (wideFrame)
+        androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
+    else androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
+
+    fun setAspect(wide: Boolean) {
+        if (isBusy || wide == wideFrame) return
+        wideFrame = wide
+        setupCamera()
+    }
 
     fun selectCamera(index: Int) {
         if (isBusy || index !in (cameraProvider?.availableCameraInfos?.indices ?: IntRange.EMPTY)) return
@@ -65,7 +79,7 @@ internal class CameraEngine(
         }
         isFlashEnabled = !isFlashEnabled
         sendFeedbackToClient("TORCH_STATE:$isFlashEnabled")
-        if (isBusy) camera?.cameraControl?.enableTorch(isFlashEnabled)
+        if (activeRecording != null) camera?.cameraControl?.enableTorch(isFlashEnabled)
     }
 
     fun close() {
@@ -119,6 +133,8 @@ internal class CameraEngine(
 
     @OptIn(ExperimentalGetImage::class)
     fun setupCamera() {
+        if (closed || binding) return
+        binding = true
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             try {
@@ -147,10 +163,10 @@ internal class CameraEngine(
                 // stream instead of 4:3. ResolutionSelector's AspectRatioStrategy actually
                 // constrains the aspect ratio of the stream CameraX picks.
                 val resolutionSelector = androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
-                    .setAspectRatioStrategy(androidx.camera.core.resolutionselector.AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
+                    .setAspectRatioStrategy(aspectStrategy)
                     .setResolutionStrategy(
                         androidx.camera.core.resolutionselector.ResolutionStrategy(
-                            android.util.Size(960, 720),
+                            if (wideFrame) android.util.Size(960, 540) else android.util.Size(960, 720),
                             androidx.camera.core.resolutionselector.ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER
                         )
                     )
@@ -179,6 +195,8 @@ internal class CameraEngine(
 
                 // 2. High-res snapshots
                 imageCapture = ImageCapture.Builder()
+                    .setResolutionSelector(androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(aspectStrategy).build())
                     .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
                     .build()
 
@@ -200,6 +218,8 @@ internal class CameraEngine(
                 camera = boundCamera
                 if (!boundCamera.cameraInfo.hasFlashUnit()) isFlashEnabled = false
 
+                binding = false
+                lastWorkingWideFrame = wideFrame
                 sendCameraDetails()
 
                 boundCamera.cameraInfo.zoomState.observe(lifecycleOwner) { state ->
@@ -212,7 +232,12 @@ internal class CameraEngine(
                 Log.d(TAG, "Camera setup successfully bound")
             } catch (e: Exception) {
                 Log.e(TAG, "Error setting up camera", e)
-                onMessage("Camera bind error: ${e.localizedMessage}")
+                binding = false
+                if (wideFrame != lastWorkingWideFrame) {
+                    wideFrame = lastWorkingWideFrame
+                    sendFeedbackToClient("ASPECT_ERROR")
+                    setupCamera()
+                } else onMessage("Camera bind error: ${e.localizedMessage}")
             }
         }, ContextCompat.getMainExecutor(context))
     }
@@ -234,7 +259,9 @@ internal class CameraEngine(
         sendFeedbackToClient("CAMERA_LIST:$cameraNames")
         sendFeedbackToClient("CAMERA_INDEX:$activeCameraIndex")
         sendFeedbackToClient("TORCH_STATE:$isFlashEnabled")
+        sendFeedbackToClient("ASPECT:${if (wideFrame) "16:9" else "4:3"}")
         sendFeedbackToClient(if (recordingStarted) "RECORD_STARTED" else "RECORD_IDLE")
+        if (recordingStarted) sendFeedbackToClient("RECORD_SECONDS:${lastRecordingSecond.coerceAtLeast(0)}")
 
         camera?.let { cam ->
             sendFeedbackToClient("CAMERA_ROTATION:${cam.cameraInfo.sensorRotationDegrees}")
@@ -256,7 +283,7 @@ internal class CameraEngine(
         // Reject a stray photo request that arrives while a recording is already
         // active — mirrors the same guard startRecording() uses, closing the race
         // where a client's TAKE_PHOTO can cross in-flight with a just-started recording.
-        if (activeRecording != null || closed) return
+        if (isBusy || closed) return
         val capture = imageCapture ?: run { sendFeedbackToClient("PHOTO_ERROR:Camera unavailable"); return }
         capture.flashMode = if (isFlashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         val contentValues = ContentValues().apply {
@@ -271,17 +298,20 @@ internal class CameraEngine(
             contentValues
         ).build()
 
+        capturingPhoto = true
         capture.takePicture(
             outputOptions,
             ContextCompat.getMainExecutor(context),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    capturingPhoto = false
                     onMessage("Photo captured successfully")
                     sendFeedbackToClient("PHOTO_SUCCESS: ${outputFileResults.savedUri}")
                     Log.d(TAG, "Photo saved to ${outputFileResults.savedUri}")
                 }
 
                 override fun onError(exception: ImageCaptureException) {
+                    capturingPhoto = false
                     onMessage("Photo capture failed")
                     sendFeedbackToClient("PHOTO_ERROR: ${exception.localizedMessage}")
                     Log.e(TAG, "Photo error", exception)
@@ -291,7 +321,7 @@ internal class CameraEngine(
     }
 
     fun startRecording() {
-        if (closed) return
+        if (closed || isBusy) return
         val capture = videoCapture ?: run { sendFeedbackToClient("RECORD_ERROR:Camera unavailable"); return }
         if (activeRecording != null) return
 
@@ -317,11 +347,19 @@ internal class CameraEngine(
                 when (recordEvent) {
                     is VideoRecordEvent.Start -> {
                         recordingStarted = true
+                        lastRecordingSecond = -1L
                         onRecording(true)
                         onMessage("Recording video...")
                         sendFeedbackToClient("RECORD_STARTED")
                         if (isFlashEnabled) {
                             camera?.cameraControl?.enableTorch(true)
+                        }
+                    }
+                    is VideoRecordEvent.Status -> {
+                        val seconds = recordEvent.recordingStats.recordedDurationNanos / 1_000_000_000L
+                        if (seconds != lastRecordingSecond) {
+                            lastRecordingSecond = seconds
+                            sendFeedbackToClient("RECORD_SECONDS:$seconds")
                         }
                     }
                     is VideoRecordEvent.Finalize -> {
