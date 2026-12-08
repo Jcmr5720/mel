@@ -22,10 +22,10 @@ import java.net.InetSocketAddress
 import java.net.Socket
 
 /** Owns the authenticated socket; decoding, remote state and storage live in their own modules. */
-class ControllerConnection(context: Context) {
+class ControllerConnection internal constructor(context: Context, private val remote: RemoteCameraState) {
+    constructor(context: Context) : this(context, RemoteCameraState())
     private val context = context.applicationContext
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val remote = RemoteCameraState()
     private val downloads = DownloadStore(this.context)
     private val commands = Channel<QueuedCommand>(128)
     private var socket: Socket? = null
@@ -46,6 +46,7 @@ class ControllerConnection(context: Context) {
     val isRecording = remote.isRecording.asStateFlow()
     val recordingSeconds = remote.recordingSeconds.asStateFlow()
     val aspect = remote.aspect.asStateFlow()
+    val previewAspect = remote.previewAspect.asStateFlow()
     val availableCameras = remote.availableCameras.asStateFlow()
     val activeCameraIndex = remote.activeCameraIndex.asStateFlow()
     val zoomLimits = remote.zoomLimits.asStateFlow()
@@ -210,7 +211,18 @@ class ControllerConnection(context: Context) {
                     if (_connectionStatus.value != ConnectionState.Connected) throw IOException("Imagen sin autorización")
                     val bitmap = withContext(Dispatchers.Default) { remote.decodePreview(frame.bytes) }
                     synchronized(this) {
-                        if (isCurrent(s, id) && bitmap != null) remote.viewfinder.value = bitmap
+                        if (isCurrent(s, id) && bitmap != null) {
+                            val width = maxOf(bitmap.width, bitmap.height)
+                            val height = minOf(bitmap.width, bitmap.height)
+                            val ratio = width.toFloat() / height
+                            remote.previewAspect.value = when {
+                                kotlin.math.abs(ratio - 4f / 3f) < .035f -> "4:3"
+                                kotlin.math.abs(ratio - 16f / 9f) < .035f -> "16:9"
+                                kotlin.math.abs(ratio - 1f) < .035f -> "1:1"
+                                else -> "Visor"
+                            }
+                            remote.viewfinder.value = bitmap
+                        }
                         else bitmap?.recycle()
                     }
                 }

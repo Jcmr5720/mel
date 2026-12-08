@@ -40,7 +40,6 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
     val connection by controllerConnection.connectionStatus.collectAsState()
     val loading by controllerConnection.galleryLoading.collectAsState()
     val error by controllerConnection.galleryError.collectAsState()
-    val isDownloading = download.activeName != null
     val connected = connection == ControllerConnection.ConnectionState.Connected
     val downloadedFiles = remember { mutableStateMapOf<String, android.net.Uri?>() }
     var showInstructions by remember { mutableStateOf(false) }
@@ -75,10 +74,48 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
     }
     val groups = remember(filteredFiles, newestFirst) { groupGallery(filteredFiles, newestFirst) }
 
+    GalleryContent(filteredFiles, groups, thumbnails, download, downloadedFiles, connected, loading, error,
+        selectedTab, newestFirst, onBackClick, { showInstructions = true }, { controllerConnection.requestGallery() },
+        { selectedTab = it }, { newestFirst = !newestFirst }, { controllerConnection.requestThumbnail(it) },
+        onMedia = { file ->
+            val uri = downloadedFiles[file.name]
+            if (uri != null) {
+                val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, file.mime)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                runCatching { context.startActivity(intent) }.onFailure {
+                    android.widget.Toast.makeText(context, "Abre el original en la galería del teléfono.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            } else if (file.name !in downloadedFiles) controllerConnection.requestDownload(file.name)
+        }, modifier = modifier)
+    if (showInstructions) InstructionsDialog("Galería de Mel", listOf(
+        "Toca una miniatura para descargar el original en DCIM/Camera.",
+        "El visto verde confirma la descarga; toca de nuevo para abrir el original.", "El visor se reanuda al volver."
+    )) { showInstructions = false }
+}
+
+
+/** Stateless presentation, also used by the instrumented visual fixture. */
+@Composable
+internal fun GalleryContent(
+    filteredFiles: List<com.jcmr5720.mel.media.GalleryFile>,
+    groups: List<Pair<String, List<com.jcmr5720.mel.media.GalleryFile>>>,
+    thumbnails: Map<String, android.graphics.Bitmap>,
+    download: DownloadState,
+    downloadedFiles: Map<String, android.net.Uri?>,
+    connected: Boolean, loading: Boolean, error: Boolean,
+    selectedTab: Int, newestFirst: Boolean,
+    onBackClick: () -> Unit, onHelp: () -> Unit, onRefresh: () -> Unit,
+    onTab: (Int) -> Unit, onSort: () -> Unit, onThumbnail: (String) -> Unit,
+    onMedia: (com.jcmr5720.mel.media.GalleryFile) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDownloading = download.activeName != null
     Column(modifier.fillMaxSize().background(DarkBg)) {
         MelHeader("Galería", onBackClick, Modifier.padding(horizontal = 14.dp)) {
-            IconButton(onClick = { showInstructions = true }) { Icon(melIcon(R.drawable.mel_icon_info), "Ayuda", tint = TextPrimary) }
-            IconButton(onClick = { controllerConnection.requestGallery() }, enabled = connected && !isDownloading && !loading) {
+            IconButton(onClick = { onHelp() }) { Icon(melIcon(R.drawable.mel_icon_info), "Ayuda", tint = TextPrimary) }
+            IconButton(onClick = { onRefresh() }, enabled = connected && !isDownloading && !loading) {
                 Icon(melIcon(R.drawable.mel_icon_refresh), "Actualizar", tint = NeonCyan)
             }
         }
@@ -87,7 +124,7 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
                 val selected = selectedTab == index
                 Column(Modifier.weight(1f).heightIn(min = 50.dp)
                     .semantics { this.selected = selected }
-                    .clickable(role = Role.Tab) { selectedTab = index }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    .clickable(role = Role.Tab) { onTab(index) }, horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(title, color = if (selected) NeonCyan else TextPrimary, fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(vertical = 12.dp))
                     Box(Modifier.fillMaxWidth(.6f).height(3.dp).background(if (selected) NeonCyan else DarkBg))
@@ -97,7 +134,7 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
         HorizontalDivider(Modifier.padding(horizontal = 18.dp), color = GlassBorder)
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 10.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("${filteredFiles.size} archivos", color = TextSecondary, modifier = Modifier.weight(1f))
-            IconButton(onClick = { newestFirst = !newestFirst }) {
+            IconButton(onClick = { onSort() }) {
                 Icon(melIcon(R.drawable.mel_icon_sort), if (newestFirst) "Ordenar antiguos primero" else "Ordenar recientes primero")
             }
         }
@@ -128,30 +165,15 @@ fun GalleryScreen(controllerConnection: ControllerConnection, onBackClick: () ->
                     items(entries, key = { it.name }) { file ->
                         val thumbnail = thumbnails[file.name]
                         LaunchedEffect(file.name, thumbnail == null, connected) {
-                            if (thumbnail == null && connected) controllerConnection.requestThumbnail(file.name)
+                            if (thumbnail == null && connected) onThumbnail(file.name)
                         }
                         MediaTile(file, thumbnail, download.activeName == file.name, file.name in downloadedFiles,
                             (download as? DownloadState.Receiving)?.progress ?: 0f,
                             (connected && !isDownloading) || downloadedFiles[file.name] != null,
-                            onDownload = {
-                                val uri = downloadedFiles[file.name]
-                                if (uri != null) {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                        setDataAndType(uri, file.mime)
-                                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                    }
-                                    runCatching { context.startActivity(intent) }.onFailure {
-                                        android.widget.Toast.makeText(context, "Abre el original en la galería del teléfono.", android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                } else if (file.name !in downloadedFiles) controllerConnection.requestDownload(file.name)
-                            })
+                            onDownload = { onMedia(file) })
                     }
                 }
             }
         }
     }
-    if (showInstructions) InstructionsDialog("Galería de Mel", listOf(
-        "Toca una miniatura para descargar el original en DCIM/Camera.",
-        "El visto verde confirma la descarga; toca de nuevo para abrir el original.", "El visor se reanuda al volver."
-    )) { showInstructions = false }
 }

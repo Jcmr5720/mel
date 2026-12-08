@@ -248,6 +248,7 @@ internal class CameraEngine(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    @OptIn(ExperimentalLensFacing::class)
     fun sendCameraDetails() {
         val provider = cameraProvider ?: return
         val available = provider.availableCameraInfos

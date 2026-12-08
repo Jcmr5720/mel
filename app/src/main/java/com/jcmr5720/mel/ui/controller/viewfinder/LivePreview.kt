@@ -17,6 +17,9 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.dp
 import com.jcmr5720.mel.net.controller.ControllerConnection
 import com.jcmr5720.mel.theme.*
@@ -44,7 +47,14 @@ internal fun LivePreview(connection: ControllerConnection, modifier: Modifier = 
             Box(if (fitByWidth) Modifier.fillMaxWidth().aspectRatio(ratio)
                 else Modifier.fillMaxHeight().aspectRatio(ratio)) {
                 Image(frame.asImageBitmap(), "Vista previa en directo", Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                Canvas(Modifier.fillMaxSize().pointerInput(connection, rotation) {
+                Canvas(Modifier.fillMaxSize().semantics {
+                    contentDescription = "Enfoque del visor"
+                    onClick(label = "Enfocar en el centro") {
+                        focus = Offset(.5f, .5f)
+                        connection.focusAt(.5f, .5f)
+                        true
+                    }
+                }.pointerInput(connection, rotation) {
                     detectTapGestures { tap ->
                         if (size.width > 0 && size.height > 0) {
                             val point = Offset(tap.x / size.width, tap.y / size.height)

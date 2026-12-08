@@ -39,7 +39,8 @@ internal fun CameraPicker(
     connection: ControllerConnection,
     state: ControllerConnection.ConnectionState,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    discoveryEnabled: Boolean = true
 ) {
     val context = LocalContext.current
     val network = rememberLocalNetwork()
@@ -72,7 +73,8 @@ internal fun CameraPicker(
         }
     }
 
-    LaunchedEffect(nsd, searchRevision, network.wifi, network.address) {
+    LaunchedEffect(nsd, searchRevision, network.wifi, network.address, discoveryEnabled) {
+        if (!discoveryEnabled) { searching = false; return@LaunchedEffect }
         searching = true
         nsd.stopDiscovery()
         cameras.clear()
@@ -91,7 +93,7 @@ internal fun CameraPicker(
         }
     }
     LaunchedEffect(cameras.toList(), state) {
-        if (!connection.canAutoReconnect || state == ControllerConnection.ConnectionState.Connecting ||
+        if (!discoveryEnabled || !connection.canAutoReconnect || state == ControllerConnection.ConnectionState.Connecting ||
             (state as? ControllerConnection.ConnectionState.Error)?.retryable == false ||
             retries >= ReconnectPolicy.MAX_AUTOMATIC_ATTEMPTS) return@LaunchedEffect
         val preferred = PairingStore.preferredDevice(context) ?: return@LaunchedEffect
@@ -104,6 +106,11 @@ internal fun CameraPicker(
         retries++
         selected = target
         connection.connect(target.name, target.ip, target.port)
+    }
+
+    LaunchedEffect(state) {
+        if (discoveryEnabled && (state as? ControllerConnection.ConnectionState.Error)?.retryable == true &&
+            selected?.name?.startsWith("Mel manual (") != true) searchRevision++
     }
 
     val connect: (DiscoveredCamera) -> Unit = { target ->

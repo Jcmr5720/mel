@@ -38,6 +38,7 @@ internal fun ConnectedViewfinder(
     val torch by connection.isTorchOn.collectAsState()
     val rotation by connection.cameraRotation.collectAsState()
     val aspect by connection.aspect.collectAsState()
+    val previewAspect by connection.previewAspect.collectAsState()
     val exposureRange by connection.exposureRange.collectAsState()
     val exposure by connection.exposureValue.collectAsState()
     val flash = remember { Animatable(0f) }
@@ -80,7 +81,7 @@ internal fun ConnectedViewfinder(
             }
             Box {
                 TextButton(onClick = { menu = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(aspect ?: "Visor", color = TextPrimary)
+                    Text(previewAspect ?: aspect ?: "Visor", color = TextPrimary)
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     if (aspect != null) listOf("4:3", "16:9").forEach { ratio ->

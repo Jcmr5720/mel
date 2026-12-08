@@ -14,6 +14,7 @@ internal class RemoteCameraState {
     val isRecording = MutableStateFlow(false)
     val recordingSeconds = MutableStateFlow(0L)
     val aspect = MutableStateFlow<String?>(null)
+    val previewAspect = MutableStateFlow<String?>(null)
     val availableCameras = MutableStateFlow<List<String>>(emptyList())
     val activeCameraIndex = MutableStateFlow(0)
     val zoomLimits = MutableStateFlow(1f to 1f)
@@ -39,6 +40,7 @@ internal class RemoteCameraState {
         isRecording.value = false
         recordingSeconds.value = 0L
         aspect.value = null
+        previewAspect.value = null
         availableCameras.value = emptyList()
         activeCameraIndex.value = 0
         zoomLimits.value = 1f to 1f

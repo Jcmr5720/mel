@@ -45,3 +45,17 @@ jobs:
         with:
           name: Mel-debug
           path: app/build/outputs/apk/debug/*.apk
+      - name: Certificación Compose y capturas en un emulador
+        if: github.ref_name == 'feature/mel-2.0-redesign' && success()
+        timeout-minutes: 12
+        run: |
+          python -m venv /tmp/mel-visual-venv
+          source /tmp/mel-visual-venv/bin/activate
+          python -m pip install Pillow
+          bash scripts/verify_android_visuals.sh
+      - name: Conservar capturas e informes instrumentados
+        if: github.ref_name == 'feature/mel-2.0-redesign' && always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Mel-visual-certification
+          path: app/build/visuals/
