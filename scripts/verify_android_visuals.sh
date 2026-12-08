@@ -1,15 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
 sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+mkdir -p app/build/visuals/captures
+log="$(pwd)/app/build/visuals/emulator.log"
 if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     sudo setfacl -m "u:$USER:rw" /dev/kvm
 fi
+"$ANDROID_HOME/emulator/emulator" -accel-check
 echo no | avdmanager create avd --force --name mel_visual --package "system-images;android-35;google_apis;x86_64"
-emulator -avd mel_visual -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect >/tmp/mel-emulator.log 2>&1 &
+"$ANDROID_HOME/emulator/emulator" -avd mel_visual -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -no-metrics >"$log" 2>&1 &
 emulator_pid=$!
-trap 'adb emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
-timeout 300 adb wait-for-device
-timeout 300 bash -c 'until [ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]; do sleep 3; done'
+trap 'tail -80 "$log" || true; adb emu kill >/dev/null 2>&1 || true; kill "$emulator_pid" 2>/dev/null || true' EXIT
+adb start-server
+for attempt in $(seq 1 100); do
+    if ! kill -0 "$emulator_pid" 2>/dev/null; then
+        echo "El emulador terminó antes de arrancar."
+        exit 1
+    fi
+    if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" = 1 ]; then
+        break
+    fi
+    sleep 3
+done
+test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
 adb shell input keyevent 82
 adb shell wm size 702x1536
 adb shell wm density 288
