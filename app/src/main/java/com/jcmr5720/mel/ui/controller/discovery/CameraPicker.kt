@@ -138,12 +138,12 @@ internal fun CameraPicker(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(top = 10.dp, bottom = 20.dp)
+                contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp)
             ) {
                 item {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         MelConnectionStatus(network)
-                        HorizontalDivider(Modifier.padding(vertical = 14.dp), color = GlassBorder)
+                        HorizontalDivider(Modifier.padding(vertical = 12.dp), color = GlassBorder)
                         Text("Conecta tu cámara", fontWeight = FontWeight.Bold, fontSize = 28.sp, textAlign = TextAlign.Center)
                         Text("Abre Mel en el otro teléfono y selecciona Usar como cámara.",
                             fontSize = 16.sp, color = TextSecondary, textAlign = TextAlign.Center,

@@ -93,16 +93,16 @@ fun DashboardScreen(onItemClick: (NavKey) -> Unit, modifier: Modifier = Modifier
     val artworkAlpha by animateFloatAsState(if (entered) 1f else 0f, tween(350), label = "MEL mark")
     BoxWithConstraints(modifier.fillMaxSize()) {
         val compact = maxHeight < 620.dp
-        val artworkHeight = if (compact) 170.dp else (maxHeight * .30f).coerceAtMost(245.dp)
+        val artworkHeight = if (compact) 170.dp else (maxHeight * .27f).coerceAtMost(218.dp)
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(if (compact) 8.dp else 36.dp))
-            OpticalArtwork(R.drawable.mel_mark, Modifier.fillMaxWidth().height(artworkHeight).alpha(artworkAlpha), .60f)
+            Spacer(Modifier.height(if (compact) 8.dp else 30.dp))
+            OpticalArtwork(R.drawable.mel_mark, Modifier.fillMaxWidth().height(artworkHeight).alpha(artworkAlpha), .57f)
             Text("Mel", fontSize = 50.sp, lineHeight = 54.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
             Text("Cámara remota", fontSize = 18.sp, color = TextSecondary)
             Spacer(Modifier.height(16.dp))
             MelConnectionStatus(network, detailed = true)
-            Spacer(Modifier.height(if (compact) 22.dp else 38.dp))
+            Spacer(Modifier.height(if (compact) 22.dp else 34.dp))
             Column(Modifier.widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
                 MelActionCard("Usar como cámara", "Captura fotos y videos", R.drawable.mel_icon_camera, true) {
                     onItemClick(CameraMode)

@@ -83,7 +83,7 @@ fun CameraModeScreen(
         }
     }
 
-    Column(modifier.fillMaxSize().background(DarkBg).padding(horizontal = 16.dp)) {
+    Column(modifier.fillMaxSize().background(DarkBg).padding(start = 16.dp, end = 16.dp, bottom = 14.dp)) {
         MelHeader("Cámara", onBackClick) {
             IconButton(onClick = { showInstructions = true }) {
                 Icon(melIcon(R.drawable.mel_icon_info), contentDescription = "Ayuda", tint = TextSecondary)
@@ -112,7 +112,7 @@ fun CameraModeScreen(
                     if (isRecording || serviceError != null || permissionError) SignalRed else if (active) NeonCyan else TextSecondary)
                 Spacer(Modifier.height(14.dp))
                 Text(if (active) "Tu cámara está activa" else if (starting || isRunning) "Preparando cámara" else "Cámara apagada", color = TextPrimary,
-                    fontSize = 32.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(if (isRunning) "Comparte el PIN y la huella con tu controlador."
                     else "Activa la cámara para controlarla desde otro teléfono.",
                     color = TextSecondary, fontSize = 17.sp, textAlign = TextAlign.Center,
@@ -168,6 +168,7 @@ fun CameraModeScreen(
         MelPrimaryButton(
             label = if (starting) "Iniciando…" else if (isRunning) "Desactivar cámara" else "Activar cámara",
             icon = melIcon(R.drawable.mel_icon_power),
+            modifier = Modifier.heightIn(min = 58.dp),
             enabled = !starting && !stopping,
             accent = if (isRunning) SignalRed else NeonCyan,
             onClick = {
@@ -182,7 +183,7 @@ fun CameraModeScreen(
                 }
             })
         Text("La cámara solo se activa cuando tú lo decides.", color = TextSecondary,
-            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp))
     }
 

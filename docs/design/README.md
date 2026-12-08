@@ -22,6 +22,7 @@ Run unit tests, lint, assembleDebug, assembleRelease with permanent signing, ins
 - The camera button is now the only activation path. Notification and quick-settings shortcuts still open camera mode, but never activate the camera via an externally supplied activity intent.
 - mDNS reconnects use freshly resolved endpoints. Manual connections can reuse their explicitly stored IP and port; after a server restart, enter the new port shown on the camera.
 - New optional statuses (ASPECT, RECORD_SECONDS, GALLERY_META, GALLERY_ERROR) complement the existing authenticated wire format. Older cameras still provide the legacy list and original controls; date is inferred only from MEL filenames when no metadata is available. The 4:3/16:9 choice applies to JPEG/preview, with CameraX fallback; video quality uses the existing independent recorder.
+- The camera key now authorizes the raw ECDSA digest required by Conscrypt. The v2 alias is generated once without deleting the old key; controllers must verify the new fingerprint and PIN explicitly. Existing media and signing identity are unchanged.
 - CameraX remains capped at 24 fps. Thumbnails remain 160 px and the controller retains at most 80.
 - Release candidates retain package ID, storage paths, pairing store and permanent release signature configuration.
 

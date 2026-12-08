@@ -14,6 +14,7 @@ import javax.net.ssl.SSLSocket
 class SecureTransportTest {
     @Test fun encryptedLoopbackAndRejectWrongCertificate() {
         val identity = SecureTransport.cameraIdentity()
+        assertEquals("Camera identity must persist", identity.fingerprint, SecureTransport.cameraIdentity().fingerprint)
         val executor = Executors.newSingleThreadExecutor()
         try {
             identity.listen().use { server ->

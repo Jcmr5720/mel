@@ -17,7 +17,9 @@ import javax.net.ssl.*
 
 /** TLS only. The server key never leaves AndroidKeyStore; the controller pins the certificate. */
 internal object SecureTransport {
-    private const val ALIAS = "mel_camera_tls_v1"
+    // Keystore key authorizations cannot be amended. Keep the old entry intact;
+    // the new pin must be verified explicitly by the controller after upgrade.
+    private const val ALIAS = "mel_camera_tls_v2"
     data class Identity(val fingerprint: String, val context: SSLContext) {
         fun listen(): SSLServerSocket = (context.serverSocketFactory.createServerSocket(0) as SSLServerSocket).apply {
             enabledProtocols = supportedProtocols.filter { it == "TLSv1.3" || it == "TLSv1.2" }.toTypedArray()
@@ -34,7 +36,11 @@ internal object SecureTransport {
                 initialize(
                     KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY)
                         .setAlgorithmParameterSpec(ECGenParameterSpec("secp256r1"))
-                        .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
+                        // Conscrypt computes the TLS transcript digest itself and invokes
+                        // NONEwithECDSA through AndroidKeyStore. No plaintext transport,
+                        // SHA-1, MD5, or change to the pinned-certificate check.
+                        .setDigests(KeyProperties.DIGEST_NONE, KeyProperties.DIGEST_SHA256,
+                            KeyProperties.DIGEST_SHA384, KeyProperties.DIGEST_SHA512)
                         .setCertificateSubject(javax.security.auth.x500.X500Principal("CN=MEL Camera"))
                         .setCertificateSerialNumber(BigInteger(128, SecureRandom()).abs().add(BigInteger.ONE))
                         .setCertificateNotBefore(Date(now - 86_400_000L))

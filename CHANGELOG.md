@@ -4,6 +4,7 @@
 - Visor profesional, zoom según hardware, compensación, cuadrícula, enfoque táctil, modo foto/video y duración real.
 - Galería de tres columnas, fecha y duración de los archivos, ordenamiento y descarga de originales.
 - Reconexión mDNS sin reutilizar puertos caducados, estado de Wi-Fi real y mensajes claros.
+- Corrige la autorización de firma del hash TLS en Android Keystore. La identidad TLS se renueva una vez al actualizar; vuelve a vincular con PIN y huella verificada. No cambia la firma APK ni elimina archivos multimedia.
 - Pendiente certificación física y visual antes de publicar.
 
 # Changelog
