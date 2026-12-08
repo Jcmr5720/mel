@@ -25,6 +25,8 @@ jobs:
         run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Compilar y ejecutar pruebas
+        env:
+          MEL_USE_CENTRAL_MIRROR: ${{ github.ref_name == 'feature/mel-2.0-redesign' }}
         run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --continue
       - name: Mostrar diagnóstico lint
         if: always()

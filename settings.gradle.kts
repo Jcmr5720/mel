@@ -21,6 +21,18 @@ dependencyResolutionManagement {
                 includeGroupByRegex("com\\.google.*")
             }
         }
+        // Optional official Google-hosted Central mirror for CI when shared
+        // egress throttles the three instrumentation dependencies.
+        if (System.getenv("MEL_USE_CENTRAL_MIRROR") == "true") {
+            maven {
+                url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                content {
+                    includeGroup("com.google.errorprone")
+                    includeGroup("org.hamcrest")
+                    includeGroup("org.jetbrains.kotlinx")
+                }
+            }
+        }
         mavenCentral()
     }
 }
