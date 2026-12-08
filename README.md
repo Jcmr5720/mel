@@ -8,9 +8,11 @@
 
 **Dos teléfonos. Una conexión Wi-Fi privada. Control completo a distancia.** Usa un Android como cámara en el trípode y otro como visor y control remoto, sin necesidad de internet.
 
-![Flujo visual de MEL: cámara, conexión y visor](docs/images/mel-overview.svg)
+### MEL 2.0 — candidato en desarrollo
 
-> Las imágenes son ilustraciones originales de la interfaz y su funcionamiento, no capturas de un dispositivo físico. Los datos de conexión son ejemplos.
+<img src="docs/design/captures/home.webp" alt="Inicio MEL 2.0" width="19%"> <img src="docs/design/captures/camera.webp" alt="Activación de cámara" width="19%"> <img src="docs/design/captures/pairing.webp" alt="Vinculación" width="19%"> <img src="docs/design/captures/viewfinder.webp" alt="Visor" width="19%"> <img src="docs/design/captures/gallery.webp" alt="Galería" width="19%">
+
+> Capturas reales de Compose en un emulador Android 15. El visor y la galería contienen imágenes sintéticas deterministas de pruebas, no un flujo de cámara física. [Referencias y contrato visual](docs/design/README.md) · [Comparaciones de CI](https://github.com/Jcmr5720/mel/actions/runs/47989498828/artifacts/16136876677).
 
 ## Qué puedes hacer
 
@@ -30,8 +32,6 @@ También incluye cambio de lente, flash/linterna, rotación del visor, reconexi�
 3. **Captura:** usa el visor, toca la imagen para enfocar y ajusta los controles. Cambia entre foto y video y abre la galería desde el icono inferior. Para finalizar, desconecta el controlador y detén el servicio.
 
 ## Galería y archivos
-
-![Galería remota: filtros, miniaturas y progreso de descarga](docs/images/gallery.svg)
 
 Las fotos y videos originales se guardan en `DCIM/Mel` en la cámara. Al tocar una miniatura se transfiere el original a `DCIM/Camera` del controlador. Solo se confirma la descarga después de recibir todos los bytes y publicar el archivo; si falla, se elimina el archivo parcial.
 
@@ -81,7 +81,7 @@ docs/images/             # Ilustraciones SVG originales del README
 Requisitos: Android Studio, JDK 17, Android SDK 36 y Gradle Wrapper incluido.
 
 ```bash
-./gradlew --no-daemon testDebugUnitTest assembleDebug
+./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
 ```
 
 Salida: `app/build/outputs/apk/debug/Mel.apk`. El workflow [Android Mel](../../actions) ejecuta las pruebas y guarda el artefacto `Mel-debug`.
@@ -91,7 +91,7 @@ Las pruebas cubren autorización, reconexión, controles de cámara, conversión
 ## Seguridad y limitaciones
 
 - **Desde 1.4.0:** el visor, las credenciales, los comandos y las descargas viajan por TLS; la identidad se verifica mediante la huella física del dispositivo. No hay alternativa sin cifrado. Usa una LAN de confianza; el descubrimiento mDNS no es secreto.
-- Actualiza ambos dispositivos y vincúlalos de nuevo. Las versiones 1.3 y anteriores no cifraban la comunicación; no son compatibles con la nueva conexión. No descargues artefactos históricos como versiones oficiales.
+- Al actualizar a 2.0.0, la identidad TLS de cámara se renueva una vez para corregir la autorización de firma de Android Keystore. Verifica la nueva huella y el PIN; los archivos multimedia y la firma APK se conservan. Actualiza ambos dispositivos y vincúlalos de nuevo. Las versiones 1.3 y anteriores no cifraban la comunicación; no son compatibles con la nueva conexión. No descargues artefactos históricos como versiones oficiales.
 - Un controlador autorizado activo por cámara. La autorización fallida no debe desplazar al controlador existente.
 - El PIN se renueva al iniciar el servicio. **Olvidar controladores vinculados** revoca las autorizaciones.
 - Los lentes, enfoque, exposición, calidad de video, audio y rendimiento dependen del hardware y sus permisos.

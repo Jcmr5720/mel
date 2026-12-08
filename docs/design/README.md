@@ -28,3 +28,10 @@ Run unit tests, lint, assembleDebug, assembleRelease with permanent signing, ins
 
 ## Visual regression procedure
 The Compose instrumentation suite captures the five actual screen layouts with deterministic synthetic gallery and viewfinder bitmaps, and never connects to a real camera. The feature-branch CI runs a single Android emulator sequentially, with Android's animations disabled for deterministic captures. The comparison script normalizes the references, masks OS/dynamic/photo regions, and produces side-by-side images and difference scores. Scores are diagnostic; the reference composition (including controls over the live image) still requires visual review. Real photo/video and TLS pairing with two physical Android devices remain the mandatory release gate.
+
+
+## Evidence — 2.0.0 candidate
+
+[CI run 47989498828](https://github.com/Jcmr5720/mel/actions/runs/47989498828), application commit `b1cbf4b9418f533e1e2f5b0628c6c675a23e80cd`: 34 unit tests passed, lint 0 errors (47 warnings), both debug APKs assembled, and 11 instrumented tests passed on one Android 15 emulator. See [actual captures](captures), [diagnostic scores](captures/scores.json) and [reference/actual/diff artifact](https://github.com/Jcmr5720/mel/actions/runs/47989498828/artifacts/16136876677). Scores are normalized mean absolute pixel differences after masking dynamic/image regions, not percentage fidelity. The five layouts were reviewed side-by-side; hardware-dependent framing and real media intentionally differ from the visual proposals.
+
+Physical certification of two Android phones, upgrade continuity, performance measurements and permanent release signing remain pending. No merge or release has taken place.
