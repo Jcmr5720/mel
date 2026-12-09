@@ -97,12 +97,12 @@ fun CameraModeScreen(
             val active = isRunning && ready && port > 0
             val label = when {
                 stopping -> "Desactivando…"
-                starting || isRunning && !active -> "Iniciando…"
+                serviceError != null -> "Cámara no disponible"
+                permissionError -> "Permiso requerido"
+                starting || isRunning && !active -> "Preparando sensor…"
                 isRecording -> "Grabando"
                 clientConnected -> "Controlador conectado"
                 active -> "Cámara activa"
-                permissionError -> "Permiso requerido"
-                serviceError != null -> "Error de servicio"
                 else -> "Apagada"
             }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -111,7 +111,12 @@ fun CameraModeScreen(
                 StatusPill(label, Icons.Default.FiberManualRecord,
                     if (isRecording || serviceError != null || permissionError) SignalRed else if (active) NeonCyan else TextSecondary)
                 Spacer(Modifier.height(14.dp))
-                Text(if (active) "Tu cámara está activa" else if (starting || isRunning) "Preparando cámara" else "Cámara apagada", color = TextPrimary,
+                Text(when {
+                    serviceError != null -> "Cámara interrumpida"
+                    active -> "Tu cámara está activa"
+                    starting || isRunning -> "Preparando cámara"
+                    else -> "Cámara apagada"
+                }, color = TextPrimary,
                     fontSize = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(if (isRunning) "Comparte el PIN y la huella con tu controlador."
                     else "Activa la cámara para controlarla desde otro teléfono.",
