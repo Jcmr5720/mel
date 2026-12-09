@@ -26,7 +26,9 @@ internal class CameraEngine(
     private val writeFrameToClient: (ByteArray) -> Unit,
     private val sendFeedbackToClient: (String) -> Unit,
     private val onMessage: (String) -> Unit,
-    private val onRecording: (Boolean) -> Unit
+    private val onRecording: (Boolean) -> Unit,
+    private val onAvailabilityChanged: (Boolean) -> Unit,
+    private val onCameraInterrupted: () -> Unit
 ) {
     private val TAG = "CameraEngine"
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -85,6 +87,9 @@ internal class CameraEngine(
 
     fun close() {
         closed = true
+        onAvailabilityChanged(false)
+        camera?.cameraInfo?.cameraState?.removeObservers(lifecycleOwner)
+        camera?.cameraInfo?.zoomState?.removeObservers(lifecycleOwner)
         stopRecording()
         cameraProvider?.unbindAll()
         cameraExecutor.shutdown()
@@ -136,6 +141,7 @@ internal class CameraEngine(
     fun setupCamera() {
         if (closed || binding) return
         binding = true
+        onAvailabilityChanged(false)
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             try {
@@ -172,12 +178,28 @@ internal class CameraEngine(
                         )
                     )
                     .build()
-                imageAnalysis = ImageAnalysis.Builder()
+                val analysis = ImageAnalysis.Builder()
                     .setResolutionSelector(resolutionSelector)
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
 
-                imageAnalysis!!.setAnalyzer(cameraExecutor) { imageProxy ->
+                imageAnalysis = analysis
+                // Session readiness requires both an open sensor and a real analysis frame.
+                // The analyzer runs off-main; all readiness transitions run on main.
+                val firstFrame = java.util.concurrent.atomic.AtomicBoolean(false)
+                val mainExecutor = ContextCompat.getMainExecutor(context)
+                var sensorOpen = false
+                var frameReceived = false
+                var interrupted = false
+                analysis.setAnalyzer(cameraExecutor) { imageProxy ->
+                    if (firstFrame.compareAndSet(false, true)) {
+                        mainExecutor.execute {
+                            if (!closed && !interrupted && imageAnalysis === analysis) {
+                                frameReceived = true
+                                onAvailabilityChanged(sensorOpen)
+                            }
+                        }
+                    }
                     val now = android.os.SystemClock.elapsedRealtime()
                     if (!canStream() || now - lastFrameEncodeMs < 42L) {
                         imageProxy.close()
@@ -208,11 +230,13 @@ internal class CameraEngine(
                 videoCapture = VideoCapture.withOutput(recorder)
 
                 camera?.cameraInfo?.zoomState?.removeObservers(lifecycleOwner)
+                camera?.cameraInfo?.cameraState?.removeObservers(lifecycleOwner)
+                camera = null
                 provider.unbindAll()
                 val boundCamera = provider.bindToLifecycle(
                     lifecycleOwner,
                     cameraSelector,
-                    imageAnalysis,
+                    analysis,
                     imageCapture,
                     videoCapture
                 )
@@ -228,9 +252,21 @@ internal class CameraEngine(
                     sendFeedbackToClient("ZOOM_VAL:${state.zoomRatio}")
                 }
 
-                // Unified flash/torch state is managed via isFlashEnabled setting
+                boundCamera.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
+                    if (closed || interrupted || camera !== boundCamera) return@observe
+                    val previouslyOpen = sensorOpen
+                    sensorOpen = state.type == CameraState.Type.OPEN && state.error == null
+                    onAvailabilityChanged(sensorOpen && frameReceived)
+                    if (state.error != null || (previouslyOpen && !sensorOpen)) {
+                        // Yield to Android and other camera apps; a new session must be
+                        // initiated by the owner from MEL after the interruption.
+                        interrupted = true
+                        stopRecording()
+                        onCameraInterrupted()
+                    }
+                }
 
-                onMessage("Camera bound and ready")
+                onMessage("Camera bound; waiting for sensor and frame")
                 Log.d(TAG, "Camera setup successfully bound")
             } catch (e: Exception) {
                 Log.e(TAG, "Error setting up camera", e)
@@ -243,7 +279,10 @@ internal class CameraEngine(
                     activeCameraIndex = lastWorkingCameraIndex
                     sendFeedbackToClient("CAMERA_SWITCH_ERROR")
                     setupCamera()
-                } else onMessage("Camera bind error: ${e.localizedMessage}")
+                } else {
+                    onAvailabilityChanged(false)
+                    onMessage("Camera bind error: ${e.localizedMessage}")
+                }
             }
         }, ContextCompat.getMainExecutor(context))
     }
