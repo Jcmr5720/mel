@@ -110,17 +110,24 @@ class CameraService : Service(), LifecycleOwner {
         cameraReady.value = false
         serviceError.value = null
         engine = CameraEngine(this, this,
-            { activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
+            { cameraReady.value && activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
             ::writeFrameToClient, { sendFeedbackToClient(it) },
             { message ->
                 systemMessage.value = message
-                if (message == "Camera bound and ready") cameraReady.value = true
                 if (message.startsWith("Camera bind error")) {
                     cameraReady.value = false
                     serviceError.value = "No se pudo iniciar la cámara. Revisa los permisos e inténtalo nuevamente."
                     stopSelf()
                 }
-            }, { isRecording.value = it })
+            }, { isRecording.value = it },
+            { available -> cameraReady.value = available && isRunning.value },
+            {
+                cameraReady.value = false
+                serviceError.value = "Cámara interrumpida. Cierra la otra aplicación y vuelve a activar MEL desde este teléfono."
+                isRunning.value = false
+                closeActiveClient()
+                stopSelf()
+            })
         instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
@@ -237,6 +244,7 @@ class CameraService : Service(), LifecycleOwner {
                         if (now > authDeadline) break
                         var reject = ""
                         synchronized(clientLock) {
+                            if (!isRunning.value) return@synchronized
                             if (authLimiter.isBlocked(address, now)) {
                                 reject = "AUTH_LOCKED"
                             } else {
@@ -267,6 +275,7 @@ class CameraService : Service(), LifecycleOwner {
                                 }
                             }
                         }
+                        if (!isRunning.value) break
                         if (reject.isNotEmpty()) {
                             WireProtocol.writeStatus(socket.getOutputStream(), reject)
                             if (reject == "AUTH_LOCKED" || failures >= 3) break
@@ -280,7 +289,7 @@ class CameraService : Service(), LifecycleOwner {
                         authLimiter.clear(address)
                         systemMessage.value = "Controlador conectado"
                         updateCameraNotification()
-                        onCameraThread(socket) { engine.sendCameraDetails() }
+                        onCameraThread(socket, requireReady = false) { engine.sendCameraDetails() }
                     } else {
                         if (activeClientSocket !== socket) break
                         handleCommand(socket, line.trim())
@@ -325,16 +334,16 @@ class CameraService : Service(), LifecycleOwner {
         }
     }
 
-    private fun onCameraThread(socket: Socket, action: () -> Unit) {
+    private fun onCameraThread(socket: Socket, requireReady: Boolean = true, action: () -> Unit) {
         ContextCompat.getMainExecutor(this).execute {
-            if (activeClientSocket === socket && activeClientAuthorized && isRunning.value) {
+            if (activeClientSocket === socket && activeClientAuthorized && isRunning.value && (!requireReady || cameraReady.value)) {
                 runCatching(action).onFailure { Log.w(TAG, "Camera command failed", it) }
             }
         }
     }
 
     private fun handleCommand(socket: Socket, command: String) {
-        if (activeClientSocket !== socket || !activeClientAuthorized) return
+        if (!isRunning.value || activeClientSocket !== socket || !activeClientAuthorized) return
         when {
             command == "TAKE_PHOTO" -> onCameraThread(socket) { schedulePhoto(socket, 0) }
             command.startsWith("TAKE_PHOTO_DELAY:") -> command.substringAfter(':').toIntOrNull()
@@ -406,13 +415,13 @@ class CameraService : Service(), LifecycleOwner {
             }
             if (activeClientSocket === socket) {
                 sendFeedbackToClient("TIMER:0", socket)
-                engine.takePhoto()
+                if (cameraReady.value && isRunning.value) engine.takePhoto()
             }
         }
     }
 
     private fun writeFrameToClient(jpegBytes: ByteArray) {
-        if (!activeClientAuthorized || !isStreamingEnabled) return
+        if (!cameraReady.value || !isRunning.value || !activeClientAuthorized || !isStreamingEnabled) return
         if (isWritingFrame) return
         val client = activeClientSocket ?: return
         if (client.isClosed) return
@@ -421,7 +430,7 @@ class CameraService : Service(), LifecycleOwner {
         serviceScope.launch(Dispatchers.IO) {
             try {
                 synchronized(writeLock) {
-                    if (client !== activeClientSocket || !activeClientAuthorized) return@synchronized
+                    if (!cameraReady.value || !isRunning.value || client !== activeClientSocket || !activeClientAuthorized) return@synchronized
                     WireProtocol.writeFrame(client.getOutputStream(), "image/jpeg", jpegBytes)
                 }
             } catch (e: IOException) {
