@@ -1,6 +1,6 @@
 # MEL — Cámara remota para Android / Remote Camera
 
-[![Android build](https://github.com/Jcmr5720/mel/actions/workflows/android.yml/badge.svg)](https://github.com/Jcmr5720/mel/actions/workflows/android.yml) [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) [![Releases](https://img.shields.io/github/v/release/Jcmr5720/mel?include_prereleases)](https://github.com/Jcmr5720/mel/releases)
+[![Validación Android manual](https://github.com/Jcmr5720/mel/actions/workflows/android.yml/badge.svg)](https://github.com/Jcmr5720/mel/actions/workflows/android.yml) [![GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE) [![Releases](https://img.shields.io/github/v/release/Jcmr5720/mel?include_prereleases)](https://github.com/Jcmr5720/mel/releases)
 
 **English:** MEL is an open-source remote camera app: turn a spare Android phone into a private Wi-Fi camera and control it from another Android. Live preview, photos, video, gallery and encrypted local connections — no cloud required.
 
@@ -8,7 +8,7 @@
 
 **Dos teléfonos. Una conexión Wi-Fi privada. Control completo a distancia.** Usa un Android como cámara en el trípode y otro como visor y control remoto, sin necesidad de internet.
 
-### MEL 2.0 — candidato en desarrollo
+### MEL 2.0 — código integrado, candidato a publicación
 
 <img src="docs/design/captures/home.webp" alt="Inicio MEL 2.0" width="19%"> <img src="docs/design/captures/camera.webp" alt="Activación de cámara" width="19%"> <img src="docs/design/captures/pairing.webp" alt="Vinculación" width="19%"> <img src="docs/design/captures/viewfinder.webp" alt="Visor" width="19%"> <img src="docs/design/captures/gallery.webp" alt="Galería" width="19%">
 
@@ -84,7 +84,7 @@ Requisitos: Android Studio, JDK 17, Android SDK 36 y Gradle Wrapper incluido.
 ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest
 ```
 
-Salida: `app/build/outputs/apk/debug/Mel.apk`. El workflow [Android Mel](../../actions) ejecuta las pruebas y guarda el artefacto `Mel-debug`.
+Salida local: `app/build/outputs/apk/debug/Mel.apk`. GitHub Actions no compila automáticamente al enviar cambios; se conserva la validación manual para diagnósticos. La distribución se compila por el mantenedor en Codemagic.
 
 Las pruebas cubren autorización, reconexión, controles de cámara, conversión YUV, formato de archivos, protocolo ante datos fragmentados o incompletos, estado remoto, descargas y validación de IPv4.
 
@@ -99,13 +99,13 @@ Las pruebas cubren autorización, reconexión, controles de cámara, conversión
 
 ## Distribución y firma
 
-Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. Consulta [FIRMA.md](FIRMA.md) para configurar los secretos de firma; nunca incluyas la clave privada en el repositorio. La compilación no recibe claves; la firma ocurre en un runner separado. Sin los secretos, el workflow produce una APK sin firmar, no instalable hasta firmarla. Una versión oficial solo se publica manualmente cuando la firma ha sido verificada. Para actualizar sin desinstalar se requiere la misma firma y un número de versión superior.
+Desde MEL 1.2, las APK de distribución deben usar la misma clave permanente. MEL 2.0.0 se compila y firma mediante Codemagic por el mantenedor. Consulta [FIRMA.md](FIRMA.md); no incluyas claves privadas en el repositorio. La publicación oficial queda pendiente de la certificación física y de verificar firma, versión y checksum. Para actualizar sin desinstalar se requiere la misma firma y un número de versión superior.
 
 ## Créditos y licencia
 
 MEL deriva de [landontowers/RemoteCamera](https://github.com/landontowers/RemoteCamera), bajo [GNU GPL-3.0](LICENSE). Atribuciones y modificaciones: [NOTICE.md](NOTICE.md). Diseño inspirado en [Jetpack Compose Samples](https://github.com/android/compose-samples) y [Now in Android](https://github.com/android/nowinandroid), con componentes propios, sin copiar recursos gráficos de terceros.
 
 
-## MEL 2.0 (rama de desarrollo)
+## Estado de MEL 2.0
 
-El rediseño tiene una interfaz OLED con recursos ópticos propios y mantiene el transporte TLS autenticado. Consulta [el contrato visual y la certificación](docs/design/README.md). Las cinco imágenes de esa carpeta son propuestas, no capturas del producto compilado.
+El rediseño tiene una interfaz OLED con recursos ópticos propios y mantiene el transporte TLS autenticado. Consulta [el contrato visual y la certificación](docs/design/README.md). Las referencias en `docs/design/references` son propuestas; `docs/design/captures` contiene capturas reales de Compose con datos de prueba. El código está preparado para Codemagic; no se ha publicado una release 2.0.0.

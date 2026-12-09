@@ -1,7 +1,5 @@
-name: Mel Release
+name: Mel Release (legacy manual fallback)
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       publish_release:
@@ -41,7 +39,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 1
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Compilar sin claves de producción
-        run: ./gradlew --no-daemon testDebugUnitTest assembleRelease
+        run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest assembleRelease
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Mel-Release-Sin-Firmar

@@ -2,7 +2,13 @@
 
 El identificador de aplicación permanece `com.jcmr5720.mel`. Conserva tu **misma clave permanente** y aumenta `versionCode` en `app/build.gradle.kts` en cada versión que distribuyas. Usa `versionName` semántica (por ejemplo, 1.4.0).
 
-## Compilación automática
+## Distribución con Codemagic
+
+El mantenedor compila y firma MEL 2.0.0 en Codemagic, desde `main`, con JDK 17, SDK 36 y la firma permanente existente. No se añade un archivo de configuración de Codemagic ni se cambian sus ajustes externos. Si se utiliza el signing de Gradle, las variables que espera `app/build.gradle.kts` son `MEL_KEYSTORE_PATH`, `MEL_KEYSTORE_PASSWORD`, `MEL_KEY_ALIAS` y `MEL_KEY_PASSWORD`; configúralas únicamente en el entorno privado de compilación. El comando de distribución es `./gradlew --no-daemon --max-workers=1 assembleRelease`. La salida es `app/build/outputs/apk/release/Mel.apk`. Comprueba el certificado contra la versión instalada y el SHA-256 antes de publicar. No distribuyas una APK sin firma ni firmada con una clave distinta.
+
+## Alternativa histórica: GitHub Actions (solo manual)
+
+No se ejecuta al actualizar `main` ni es el flujo de distribución elegido para MEL 2.0.0.
 
 El workflow **Mel Release** de rama main compila y prueba una APK sin credenciales de producción. Un runner separado descarga la APK y la firma si existen estos secretos de GitHub (Settings → Secrets and variables → Actions):
 

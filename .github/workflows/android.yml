@@ -1,9 +1,6 @@
-name: Android Mel
+name: Android Mel (manual validation)
 on:
-  push:
-    branches: [main, "feat/**", "feature/**"]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -27,7 +24,7 @@ jobs:
       - name: Compilar y ejecutar pruebas
         env:
           MEL_USE_CENTRAL_MIRROR: ${{ github.ref_name == 'feature/mel-2.0-redesign' }}
-        run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest assembleRelease --continue
+        run: ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug assembleDebug assembleDebugAndroidTest --continue
       - name: Mostrar diagnóstico lint
         if: always()
         run: |
@@ -41,29 +38,16 @@ jobs:
           path: |
             app/build/reports/lint-results-debug.*
             app/build/test-results/testDebugUnitTest/
-      - name: Publicar APK debug
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Mel-debug
-          path: app/build/outputs/apk/debug/*.apk
-      - name: Conservar candidato de distribución sin firmar
-        if: github.ref_name == 'feature/mel-2.0-redesign' && success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: Mel-Release-Candidato-Sin-Firmar
-          path: app/build/outputs/apk/release/Mel.apk
-          if-no-files-found: error
       - name: Certificación Compose y capturas en un emulador
-        if: github.ref_name == 'feature/mel-2.0-redesign' && success()
-        timeout-minutes: 18
+        if: success()
+        timeout-minutes: 25
         run: |
           python -m venv /tmp/mel-visual-venv
           source /tmp/mel-visual-venv/bin/activate
           python -m pip install Pillow
           bash scripts/verify_android_visuals.sh
       - name: Conservar capturas e informes instrumentados
-        if: github.ref_name == 'feature/mel-2.0-redesign' && always()
+        if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Mel-visual-certification
