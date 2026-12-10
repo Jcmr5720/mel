@@ -44,6 +44,7 @@ fun CameraModeScreen(
     var confirmRevoke by remember { mutableStateOf(false) }
     var showLocalPreview by remember { mutableStateOf(false) }
     var showPreviewGrid by remember { mutableStateOf(true) }
+    var showSensorDetails by remember { mutableStateOf(false) }
     val isRunning by CameraService.isRunning.collectAsState()
     val pin by CameraService.pairingCode.collectAsState()
     val fingerprint by CameraService.cameraFingerprint.collectAsState()
@@ -52,6 +53,7 @@ fun CameraModeScreen(
     val clientIp by CameraService.clientIp.collectAsState()
     val isRecording by CameraService.isRecording.collectAsState()
     val captureFeedback by CameraService.captureFeedback.collectAsState()
+    val sensorCapabilities by CameraService.sensorCapabilities.collectAsState()
 
     val ready by CameraService.cameraReady.collectAsState()
     val serviceError by CameraService.serviceError.collectAsState()
@@ -77,6 +79,7 @@ fun CameraModeScreen(
         if (!isRunning) {
             stopping = false
             showLocalPreview = false
+            showSensorDetails = false
         }
     }
     LaunchedEffect(starting) {
@@ -166,6 +169,12 @@ fun CameraModeScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = SignalRed)
                             ) { Text(if (isRecording) "Detener" else "Video", color = Color.White) }
                         }
+                        Spacer(Modifier.height(8.dp))
+                        TextButton(onClick = { showSensorDetails = !showSensorDetails },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showSensorDetails) "Ocultar capacidades del lente" else "Capacidades del lente")
+                        }
+                        if (showSensorDetails) OwnerSensorDiagnostics(sensorCapabilities)
                         captureFeedback?.let { message ->
                             Spacer(Modifier.height(8.dp))
                             Text(message, color = TextSecondary,
