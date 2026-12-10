@@ -31,7 +31,8 @@ internal class CameraEngine(
     private val onCameraInterrupted: () -> Unit,
     private val localPreviewToken: () -> Any?,
     private val onLocalPreview: (Any, ByteArray, Int) -> Unit,
-    private val onSensorCapabilities: (SensorCapabilities?) -> Unit
+    private val onSensorCapabilities: (SensorCapabilities?) -> Unit,
+    private val captureProfile: CaptureProfile
 ) {
     private val TAG = "CameraEngine"
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -283,12 +284,21 @@ internal class CameraEngine(
                 imageCapture = ImageCapture.Builder()
                     .setResolutionSelector(androidx.camera.core.resolutionselector.ResolutionSelector.Builder()
                         .setAspectRatioStrategy(aspectStrategy).build())
-                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                    .setCaptureMode(if (captureProfile.prioritizePhotoQuality)
+                        ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY else ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                     .build()
 
                 // 3. Local recording engine
+                val preferredQualities = captureProfile.videoHeights.map { height ->
+                    when (height) {
+                        2160 -> Quality.UHD
+                        1080 -> Quality.FHD
+                        720 -> Quality.HD
+                        else -> Quality.SD
+                    }
+                }
                 val recorder = Recorder.Builder()
-                    .setQualitySelector(QualitySelector.from(Quality.UHD, FallbackStrategy.higherQualityOrLowerThan(Quality.HIGHEST)))
+                    .setQualitySelector(QualitySelector.fromOrderedList(preferredQualities))
                     .build()
                 videoCapture = VideoCapture.withOutput(recorder)
 
