@@ -40,6 +40,14 @@
 - Se añadieron cuatro casos JUnit; cuatro casos equivalentes ejecutados con Kotlin/JVM resultaron aprobados. El archivo probado coincide con el blob 1a35e25a18a95a6ed29e3afdddfc14e1b31186d6.
 - La prueba de JVM no valida CameraX, el selector Compose ni las combinaciones de superficies. Pendiente compilación Android y medición de archivos reales.
 
+## Sexta intervención — diagnóstico de recursos del anfitrión
+
+- Panel local con batería, carga, temperatura de batería, almacenamiento, estado térmico del sistema y modo ahorro de energía.
+- Advertencias orientativas: batería <= 15 % sin carga, espacio < 512 MiB o estado térmico severo y superiores. Lecturas no disponibles se muestran como desconocidas.
+- Muestreo cada cinco segundos fuera del hilo de UI, solo mientras la pantalla anfitriona está RESUMED y el servicio activo. No se modifican permisos ni el protocolo remoto.
+- Cuatro pruebas JUnit añadidas; cuatro casos equivalentes ejecutados con Kotlin/JVM y aprobados. Blob verificado: 59697028a756a72b6673aeec4aa61d05f6f30acf.
+- No se ha medido ahorro energético real. El nuevo diagnóstico no modifica automáticamente el funcionamiento de la cámara.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -62,7 +70,7 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 | Revocar permiso o activar interruptor de privacidad de cámara | No capturar ni restablecer el permiso automáticamente |
 | Grabación en conflicto | Finalizar captura y verificar integridad del archivo |
 | Denegar audio | Probar foto y vídeo sin audio cuando esté permitido |
-| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Seleccionar perfil y reiniciar aplicación | Conservar preferencia y aplicarla en la próxima activación |\n| Grabar con los tres perfiles | Verificar dimensiones del archivo, audio, integridad y alternativas compatibles |\n| Intentar cambiar perfil durante sesión | Rechazar cambio sin modificar la grabación ni la sesión |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
+| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Seleccionar perfil y reiniciar aplicación | Conservar preferencia y aplicarla en la próxima activación |\n| Grabar con los tres perfiles | Verificar dimensiones del archivo, audio, integridad y alternativas compatibles |\n| Intentar cambiar perfil durante sesión | Rechazar cambio sin modificar la grabación ni la sesión |\n| Abrir/cerrar pantalla anfitriona | Iniciar/detener muestreo local sin conservar lecturas obsoletas |\n| Estado térmico severo, batería baja y espacio escaso | Mostrar advertencias y conservar control de desactivación |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
 
 ## Pendientes
 
