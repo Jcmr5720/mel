@@ -27,6 +27,12 @@ import com.jcmr5720.mel.camera.engine.CaptureProfile
 import com.jcmr5720.mel.service.DeviceTelemetry
 import com.jcmr5720.mel.ui.components.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import com.jcmr5720.mel.service.OwnerDeviceHealth
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.service.CameraService
@@ -88,10 +94,20 @@ fun CameraModeScreen(
     LaunchedEffect(starting) {
         if (starting) { delay(15000); starting = false }
     }
-    val telemetry by produceState("", isRunning) {
-        while (isRunning) {
-            value = DeviceTelemetry.read(context)
-            delay(5000)
+    val ownerLifecycle = LocalLifecycleOwner.current.lifecycle
+    val telemetry by produceState<OwnerDeviceHealth?>(null, isRunning, ownerLifecycle, context) {
+        value = null
+        if (isRunning) ownerLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            try {
+                while (true) {
+                    value = withContext(Dispatchers.IO) {
+                        runCatching { DeviceTelemetry.readOwnerHealth(context) }.getOrNull()
+                    }
+                    delay(5000)
+                }
+            } finally {
+                value = null
+            }
         }
     }
 
@@ -214,10 +230,7 @@ fun CameraModeScreen(
                         InfoRow("Controlador", clientIp!!)
                     }
                     Spacer(Modifier.height(8.dp))
-                    val values = telemetry.split(':', limit = 4)
-                    InfoRow("Batería", values.getOrNull(1)?.takeUnless { it == "-1" }?.let { "$it%" } ?: "—")
-                    Spacer(Modifier.height(8.dp))
-                    InfoRow("Almacenamiento", values.getOrNull(3)?.replace(" free", " libres") ?: "—")
+                    OwnerHealthPanel(telemetry)
                     Spacer(Modifier.height(8.dp))
                     InfoRow("Grabación", if (isRecording) "Grabando" else "Inactiva",
                         if (isRecording) SignalRed else TextSecondary)
