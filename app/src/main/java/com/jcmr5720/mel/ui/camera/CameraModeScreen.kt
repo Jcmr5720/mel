@@ -33,6 +33,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.jcmr5720.mel.service.OwnerDeviceHealth
+import com.jcmr5720.mel.service.OwnerStorageSampler
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jcmr5720.mel.service.CameraService
@@ -95,13 +96,14 @@ fun CameraModeScreen(
         if (starting) { delay(15000); starting = false }
     }
     val ownerLifecycle = LocalLifecycleOwner.current.lifecycle
-    val telemetry by produceState<OwnerDeviceHealth?>(null, isRunning, ownerLifecycle, context) {
+    val telemetry by produceState<OwnerDeviceHealth?>(null, isRunning, ownerLifecycle, context, isRecording) {
         value = null
         if (isRunning) ownerLifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val storageSampler = OwnerStorageSampler()
             try {
                 while (true) {
                     value = withContext(Dispatchers.IO) {
-                        runCatching { DeviceTelemetry.readOwnerHealth(context) }.getOrNull()
+                        runCatching { DeviceTelemetry.readOwnerHealth(context, storageSampler, isRecording) }.getOrNull()
                     }
                     delay(5000)
                 }

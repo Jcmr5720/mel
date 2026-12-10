@@ -63,6 +63,15 @@
 - Dos pruebas instrumentadas añadidas para alertas visibles con detalles plegados y ausencia de telemetría. No ejecutadas; falta certificación visual en emulador y teléfono.
 - Sin cambios de permisos, red, captura ni servicio.
 
+## Novena intervención — M11 muestreo de recursos
+
+- Batería, temperatura y estado térmico mantienen el intervalo de cinco segundos mientras el anfitrión está RESUMED.
+- Almacenamiento: intervalo de 15 segundos con al menos 1 GiB libre y sin grabación; cinco segundos con grabación, menos de 1 GiB o lectura desconocida. Puede existir un retraso de hasta 15 segundos ante una reducción repentina del espacio.
+- El caché local se descarta al cambiar el estado de grabación o salir de RESUMED. Un fallo de consulta invalida el valor al refrescar. No afecta la telemetría remota.
+- En condiciones estables, el número de consultas de almacenamiento pasa teóricamente de 12 a 4 por minuto; no equivale a una reducción del consumo energético del dispositivo.
+- Ocho casos equivalentes Kotlin/JVM ejecutados y aprobados (blob fa2f875f24bf3d0afa74b377153f18a3da46d38a). Se añaden ocho pruebas JUnit, pendientes de ejecución con Gradle.
+- Protocolo físico reproducible en `docs/energy-certification.md`. No hay resultados físicos todavía.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:

@@ -6,11 +6,16 @@ import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Environment
 import android.os.StatFs
+import android.os.SystemClock
 import android.os.PowerManager
 import java.util.Locale
 
 internal object DeviceTelemetry {
-    fun readOwnerHealth(context: Context): OwnerDeviceHealth {
+    fun readOwnerHealth(
+        context: Context,
+        storageSampler: OwnerStorageSampler,
+        recording: Boolean
+    ): OwnerDeviceHealth {
         val battery = runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         }.getOrNull()
@@ -25,9 +30,11 @@ internal object DeviceTelemetry {
         }
         val temperature = battery?.takeIf { it.hasExtra(BatteryManager.EXTRA_TEMPERATURE) }
             ?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)
-        val freeBytes = runCatching {
-            StatFs(Environment.getExternalStorageDirectory().path).availableBytes
-        }.getOrNull()?.takeIf { it >= 0L }
+        val freeBytes = storageSampler.read(SystemClock.elapsedRealtime(), recording) {
+            runCatching {
+                StatFs(Environment.getExternalStorageDirectory().path).availableBytes
+            }.getOrNull()
+        }
         val power = context.getSystemService(PowerManager::class.java)
         val thermal = runCatching { power?.currentThermalStatus }.getOrNull()?.takeIf { it in 0..6 }
         val saving = runCatching { power?.isPowerSaveMode }.getOrNull()
