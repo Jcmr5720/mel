@@ -18,6 +18,7 @@ import com.jcmr5720.mel.camera.CameraControls
 import com.jcmr5720.mel.camera.engine.CameraEngine
 import com.jcmr5720.mel.camera.engine.CaptureProfile
 import com.jcmr5720.mel.camera.engine.SensorCapabilities
+import com.jcmr5720.mel.camera.engine.OwnerOptics
 import com.jcmr5720.mel.media.CameraGalleryStore
 import com.jcmr5720.mel.media.CameraMedia
 import com.jcmr5720.mel.net.NsdHelper
@@ -116,6 +117,36 @@ class CameraService : Service(), LifecycleOwner {
 
         internal fun toggleLocalRecording() {
             instance?.runOwnerCapture(record = true)
+        }
+
+        // These controls are invoked exclusively from the owner's visible local UI.
+        // Do not expose them through the remote command dispatcher.
+        internal fun readOwnerOptics(): OwnerOptics? =
+            instance?.takeIf { it.canUseOwnerOptics() }?.engine?.ownerOptics()
+
+        internal fun setOwnerZoom(value: Float, done: (Boolean) -> Unit) =
+            applyOwnerOptics(done) { engine, callback -> engine.ownerSetZoom(value, callback) }
+
+        internal fun setOwnerExposure(value: Int, done: (Boolean) -> Unit) =
+            applyOwnerOptics(done) { engine, callback -> engine.ownerSetExposure(value, callback) }
+
+        internal fun focusOwnerCenter(done: (Boolean) -> Unit) =
+            applyOwnerOptics(done) { engine, callback -> engine.ownerFocusCenter(callback) }
+
+        private fun applyOwnerOptics(
+            done: (Boolean) -> Unit,
+            action: (CameraEngine, (Boolean) -> Unit) -> Unit
+        ) {
+            val service = instance ?: return done(false)
+            ContextCompat.getMainExecutor(service).execute {
+                if (!service.canUseOwnerOptics()) {
+                    done(false)
+                    return@execute
+                }
+                action(service.engine) { applied ->
+                    done(applied && service.canUseOwnerOptics())
+                }
+            }
         }
 
         internal fun readCaptureProfile(context: Context): CaptureProfile =
@@ -226,6 +257,11 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun canUseOwnerOptics(): Boolean =
+        instance === this && isRunning.value && cameraReady.value &&
+            !activeClientAuthorized && !clientConnected.value &&
+            !engine.isBusy && pendingPhoto?.isActive != true
 
     private fun runOwnerCapture(record: Boolean) {
         ContextCompat.getMainExecutor(this).execute {
