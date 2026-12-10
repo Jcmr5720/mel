@@ -8,6 +8,13 @@
 - La interfaz anfitriona distingue un error de una inicialización normal. El controlador recibe el cierre de conexión; una causa específica en su interfaz permanece pendiente.
 - Se conserva el protocolo TLS, MediaStore, la activación local y el diseño MEL 2.0.
 
+## Segunda intervención
+
+- Máquina de estados independiente por generación, con límite de 15 segundos y descarte de eventos atrasados.
+- Controles locales de fotografía y vídeo en la pantalla anfitriona, sin crear una segunda sesión ni activar la cámara automáticamente.
+- Mensajes locales de captura y guardado, con exclusión de capturas simultáneas y temporizadores pendientes.
+- Siete pruebas JUnit añadidas en `CameraReadinessTest`. Se ejecutaron siete casos equivalentes con Kotlin/JVM, todos aprobados; el hash del archivo probado coincide con el blob del repositorio (52df346b1697e35763bee7143c19ae2e5b9ebf14). No se ejecutó Gradle ni la suite Android.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -34,4 +41,4 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 
 ## Pendientes
 
-Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, capacidades y controles por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. No considerar M1–M12 concluidos.
+Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, capacidades y controles por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. Verificar además los controles locales, la concurrencia con comandos existentes y el diseño en pantallas pequeñas. El visor local completo aún no está integrado. No considerar M1–M12 concluidos.
