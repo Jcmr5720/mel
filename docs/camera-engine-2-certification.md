@@ -72,6 +72,16 @@
 - Ocho casos equivalentes Kotlin/JVM ejecutados y aprobados (blob fa2f875f24bf3d0afa74b377153f18a3da46d38a). Se añaden ocho pruebas JUnit, pendientes de ejecución con Gradle.
 - Protocolo físico reproducible en `docs/energy-certification.md`. No hay resultados físicos todavía.
 
+## Décima intervención — M12 revisión de candidato
+
+- Referencia de validación: `f673cdff40aa73775b9d5330125d17f1dc5a090f`.
+- Validación independiente con Kotlin/JVM 1.9.0 y Java 21: 37/37 casos equivalentes aprobados; no constituye ejecución de las clases JUnit originales ni compilación Android.
+- Se verificó la identidad Git de los seis archivos fuente probados: CameraReadiness (52df346b1697e35763bee7143c19ae2e5b9ebf14), CaptureProfile (1a35e25a18a95a6ed29e3afdddfc14e1b31186d6), OwnerOptics (83d2dae849e70f329a8fef7ddf91c4d0a93e5c5d), OwnerCodecSupport (71dcbb03f27a620430e2f0b4c12be702deb2ba34), OwnerDeviceHealth (59697028a756a72b6673aeec4aa61d05f6f30acf) y OwnerStorageSampler (fa2f875f24bf3d0afa74b377153f18a3da46d38a).
+- Casos por componente: disponibilidad 7, perfiles 5, óptica 4, códecs 7, diagnóstico 6, almacenamiento 8.
+- Pruebas instrumentadas del panel de salud ajustadas para desplazarse hasta los controles en pantallas estrechas y exigir tres lecturas desconocidas cuando no hay telemetría. No ejecutadas.
+- Sin cambios del motor, permisos, activación, transporte ni políticas de autorización durante esta intervención.
+- Entorno sin Android SDK ni Gradle instalado; sin acceso de red al repositorio desde el contenedor. Acceso al código por conector GitHub. No se ejecutó GitHub Actions ni se generó APK.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
