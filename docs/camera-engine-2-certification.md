@@ -48,6 +48,13 @@
 - Cuatro pruebas JUnit añadidas; cuatro casos equivalentes ejecutados con Kotlin/JVM y aprobados. Blob verificado: 59697028a756a72b6673aeec4aa61d05f6f30acf.
 - No se ha medido ahorro energético real. El nuevo diagnóstico no modifica automáticamente el funcionamiento de la cámara.
 
+## Séptima intervención — controles ópticos locales y diagnóstico de códecs
+
+- M7: zoom, compensación EV y enfoque central ya presentes en el candidato; disponibles en el visor anfitrión sin controlador conectado ni grabación activa. ISO, obturación y balance de blancos manuales siguen pendientes.
+- M8 (parcial): inventario local H.264/H.265 de codificadores regulares, sin alias, mediante MediaCodecList. Distingue hardware declarado, software, tipo no confirmado, ausencia y error de lectura. La consulta es bajo demanda, fuera del hilo principal y con la cámara detenida.
+- No abre un codificador ni modifica la captura, el protocolo, las autorizaciones o las transmisiones. No demuestra qué códec usa CameraX, compatibilidad con resoluciones concretas ni ahorro de energía.
+- Siete casos equivalentes de clasificación ejecutados con Kotlin/JVM, aprobados; blob local probado 71dcbb03f27a620430e2f0b4c12be702deb2ba34. Pendiente Gradle y validación en Android.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -70,7 +77,20 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 | Revocar permiso o activar interruptor de privacidad de cámara | No capturar ni restablecer el permiso automáticamente |
 | Grabación en conflicto | Finalizar captura y verificar integridad del archivo |
 | Denegar audio | Probar foto y vídeo sin audio cuando esté permitido |
-| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Seleccionar perfil y reiniciar aplicación | Conservar preferencia y aplicarla en la próxima activación |\n| Grabar con los tres perfiles | Verificar dimensiones del archivo, audio, integridad y alternativas compatibles |\n| Intentar cambiar perfil durante sesión | Rechazar cambio sin modificar la grabación ni la sesión |\n| Abrir/cerrar pantalla anfitriona | Iniciar/detener muestreo local sin conservar lecturas obsoletas |\n| Estado térmico severo, batería baja y espacio escaso | Mostrar advertencias y conservar control de desactivación |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
+| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |
+| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |
+| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |
+| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |
+| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |
+| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |
+| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |
+| Seleccionar perfil y reiniciar aplicación | Conservar preferencia y aplicarla en la próxima activación |
+| Grabar con los tres perfiles | Verificar dimensiones del archivo, audio, integridad y alternativas compatibles |
+| Intentar cambiar perfil durante sesión | Rechazar cambio sin modificar la grabación ni la sesión |
+| Abrir/cerrar pantalla anfitriona | Iniciar/detener muestreo local sin conservar lecturas obsoletas |
+| Estado térmico severo, batería baja y espacio escaso | Mostrar advertencias y conservar control de desactivación |
+| Consultar compatibilidad de vídeo con cámara detenida | Mostrar H.264/H.265 sin activar sensor ni encoder, sin mostrar como certificado el soporte declarado |
+| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
 
 ## Pendientes
 

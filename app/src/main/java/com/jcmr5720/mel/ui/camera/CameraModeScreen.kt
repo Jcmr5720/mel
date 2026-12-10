@@ -161,6 +161,7 @@ fun CameraModeScreen(
                         if (!profileError) profile = selected
                     }
                     if (profileError) Text("Desactiva la cámara antes de cambiar el perfil.", color = SignalRed)
+                    OwnerCodecPanel(enabled = !starting && !stopping)
                 }
             }
             if (isRunning) {
