@@ -80,6 +80,7 @@ class CameraService : Service(), LifecycleOwner {
         val clientIp = MutableStateFlow<String?>(null)
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
+        val captureFeedback = MutableStateFlow<String?>(null)
         @Volatile private var instance: CameraService? = null
 
         fun forgetAllControllers(context: Context) {
@@ -89,6 +90,15 @@ class CameraService : Service(), LifecycleOwner {
                 pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
                 service.closeActiveClient()
             } else PairingStore.revokeAllControllers(context)
+        }
+
+        // Called only by the visible owner UI. Never starts a service or a camera session.
+        internal fun takeLocalPhoto() {
+            instance?.runOwnerCapture(record = false)
+        }
+
+        internal fun toggleLocalRecording() {
+            instance?.runOwnerCapture(record = true)
         }
 
         fun start(context: Context) {
@@ -109,21 +119,31 @@ class CameraService : Service(), LifecycleOwner {
         gallery = CameraGalleryStore(contentResolver)
         cameraReady.value = false
         serviceError.value = null
+        captureFeedback.value = null
         engine = CameraEngine(this, this,
             { cameraReady.value && activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
             ::writeFrameToClient, { sendFeedbackToClient(it) },
             { message ->
                 systemMessage.value = message
+                when {
+                    message == "Photo captured successfully" -> captureFeedback.value = "Foto guardada en DCIM/Mel"
+                    message == "Photo capture failed" -> captureFeedback.value = "No se pudo guardar la foto"
+                    message == "Recording video..." -> captureFeedback.value = "Grabación en curso"
+                    message == "Video saved successfully" -> captureFeedback.value = "Video guardado en DCIM/Mel"
+                    message.startsWith("Recording failed") -> captureFeedback.value = "La grabación terminó con un error"
+                }
                 if (message.startsWith("Camera bind error")) {
                     cameraReady.value = false
                     serviceError.value = "No se pudo iniciar la cámara. Revisa los permisos e inténtalo nuevamente."
+                    isRunning.value = false
+                    closeActiveClient()
                     stopSelf()
                 }
             }, { isRecording.value = it },
             { available -> cameraReady.value = available && isRunning.value },
             {
                 cameraReady.value = false
-                serviceError.value = "Cámara interrumpida. Cierra la otra aplicación y vuelve a activar MEL desde este teléfono."
+                serviceError.value = "Cámara no disponible. Revisa permisos y otras aplicaciones; vuelve a activar MEL desde este teléfono."
                 isRunning.value = false
                 closeActiveClient()
                 stopSelf()
@@ -154,6 +174,28 @@ class CameraService : Service(), LifecycleOwner {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun runOwnerCapture(record: Boolean) {
+        ContextCompat.getMainExecutor(this).execute {
+            if (instance !== this || !isRunning.value || !cameraReady.value) return@execute
+            if (record && isRecording.value) {
+                runCatching { engine.stopRecording() }.onFailure {
+                    captureFeedback.value = "No se pudo detener la grabación"
+                }
+                return@execute
+            }
+            if (engine.isBusy || pendingPhoto?.isActive == true) {
+                captureFeedback.value = "Espera a que termine la captura actual"
+                return@execute
+            }
+            captureFeedback.value = if (record) "Preparando video…" else "Capturando foto…"
+            runCatching {
+                if (record) engine.startRecording() else engine.takePhoto()
+            }.onFailure {
+                captureFeedback.value = "No se pudo iniciar la captura"
+            }
+        }
+    }
 
     private fun startForegroundServiceWithNotification() {
         MelNotifications.markCameraStarted(this)
@@ -483,6 +525,7 @@ class CameraService : Service(), LifecycleOwner {
         statuses.close()
         serviceJob.cancel()
         isRecording.value = false
+        captureFeedback.value = null
         serverPort.value = 0
         cameraFingerprint.value = ""
         super.onDestroy()
