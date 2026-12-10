@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.jcmr5720.mel.camera.CameraControls
 import com.jcmr5720.mel.camera.engine.CameraEngine
+import com.jcmr5720.mel.camera.engine.CaptureProfile
 import com.jcmr5720.mel.camera.engine.SensorCapabilities
 import com.jcmr5720.mel.media.CameraGalleryStore
 import com.jcmr5720.mel.media.CameraMedia
@@ -117,6 +118,17 @@ class CameraService : Service(), LifecycleOwner {
             instance?.runOwnerCapture(record = true)
         }
 
+        internal fun readCaptureProfile(context: Context): CaptureProfile =
+            CaptureProfile.fromStored(context.getSharedPreferences("owner_capture", Context.MODE_PRIVATE)
+                .getString("quality_profile", null))
+
+        internal fun setCaptureProfile(context: Context, profile: CaptureProfile): Boolean {
+            if (instance != null || isRunning.value) return false
+            context.getSharedPreferences("owner_capture", Context.MODE_PRIVATE)
+                .edit().putString("quality_profile", profile.name).apply()
+            return true
+        }
+
         fun start(context: Context) {
             val intent = Intent(context, CameraService::class.java)
             ContextCompat.startForegroundService(context, intent)
@@ -187,7 +199,7 @@ class CameraService : Service(), LifecycleOwner {
             { capabilities ->
                 if (instance === this) mutableSensorCapabilities.value =
                     capabilities.takeIf { isRunning.value && cameraReady.value }
-            })
+            }, readCaptureProfile(this))
         instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
         isRunning.value = true
