@@ -123,7 +123,8 @@ class CameraService : Service(), LifecycleOwner {
         engine = CameraEngine(this, this,
             { cameraReady.value && activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
             ::writeFrameToClient, { sendFeedbackToClient(it) },
-            { message ->
+            messageCallback@{ message ->
+                if (instance !== this) return@messageCallback
                 systemMessage.value = message
                 when {
                     message == "Photo captured successfully" -> captureFeedback.value = "Foto guardada en DCIM/Mel"
@@ -139,9 +140,10 @@ class CameraService : Service(), LifecycleOwner {
                     closeActiveClient()
                     stopSelf()
                 }
-            }, { isRecording.value = it },
-            { available -> cameraReady.value = available && isRunning.value },
-            {
+            }, { if (instance === this) isRecording.value = it },
+            { available -> if (instance === this) cameraReady.value = available && isRunning.value },
+            interruptedCallback@{
+                if (instance !== this) return@interruptedCallback
                 cameraReady.value = false
                 serviceError.value = "Cámara no disponible. Revisa permisos y otras aplicaciones; vuelve a activar MEL desde este teléfono."
                 isRunning.value = false
