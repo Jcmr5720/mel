@@ -23,6 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.jcmr5720.mel.R
+import com.jcmr5720.mel.camera.engine.CaptureProfile
 import com.jcmr5720.mel.service.DeviceTelemetry
 import com.jcmr5720.mel.ui.components.*
 import kotlinx.coroutines.delay
@@ -45,6 +46,8 @@ fun CameraModeScreen(
     var showLocalPreview by remember { mutableStateOf(false) }
     var showPreviewGrid by remember { mutableStateOf(true) }
     var showSensorDetails by remember { mutableStateOf(false) }
+    var profile by remember(context) { mutableStateOf(CameraService.readCaptureProfile(context)) }
+    var profileError by remember { mutableStateOf(false) }
     val isRunning by CameraService.isRunning.collectAsState()
     val pin by CameraService.pairingCode.collectAsState()
     val fingerprint by CameraService.cameraFingerprint.collectAsState()
@@ -135,6 +138,15 @@ fun CameraModeScreen(
                 if (serviceError != null) Text(serviceError.orEmpty(), color = SignalRed)
             }
 
+            if (!isRunning) {
+                MelPanel {
+                    OwnerCaptureProfilePicker(profile, enabled = !starting && !stopping) { selected ->
+                        profileError = !CameraService.setCaptureProfile(context, selected)
+                        if (!profileError) profile = selected
+                    }
+                    if (profileError) Text("Desactiva la cámara antes de cambiar el perfil.", color = SignalRed)
+                }
+            }
             if (isRunning) {
                 if (ready && !stopping) {
                     MelPanel {
