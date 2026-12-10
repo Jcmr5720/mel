@@ -28,7 +28,9 @@ internal class CameraEngine(
     private val onMessage: (String) -> Unit,
     private val onRecording: (Boolean) -> Unit,
     private val onAvailabilityChanged: (Boolean) -> Unit,
-    private val onCameraInterrupted: () -> Unit
+    private val onCameraInterrupted: () -> Unit,
+    private val localPreviewToken: () -> Any?,
+    private val onLocalPreview: (Any, ByteArray, Int) -> Unit
 ) {
     private val TAG = "CameraEngine"
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -48,6 +50,7 @@ internal class CameraEngine(
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private var readinessTimeout: Runnable? = null
     private var lastFrameEncodeMs = 0L
+    private var lastLocalPreviewMs = 0L
     private var capturingPhoto = false
     private var binding = false
     private var wideFrame = false
@@ -240,16 +243,29 @@ internal class CameraEngine(
                         }
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (closed || currentReadiness !== readiness || !canStream() || now - lastFrameEncodeMs < 42L) {
+                    if (closed || currentReadiness !== readiness) {
                         imageProxy.close()
                         return@setAnalyzer
                     }
-                    lastFrameEncodeMs = now
+                    val remoteDue = canStream() && now - lastFrameEncodeMs >= 42L
+                    val localToken = if (now - lastLocalPreviewMs >= 125L) localPreviewToken() else null
+                    if (!remoteDue && localToken == null) {
+                        imageProxy.close()
+                        return@setAnalyzer
+                    }
+                    if (remoteDue) lastFrameEncodeMs = now
+                    if (localToken != null) lastLocalPreviewMs = now
                     try {
-                        // Preview optimizada: 24 fps como máximo; los originales
-                        // siguen usando ImageCapture en máxima calidad.
-                        YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)
-                            ?.let { if (!closed && currentReadiness === readiness) writeFrameToClient(it) }
+                        // One encoding per frame even when both previews are visible.
+                        val rotation = imageProxy.imageInfo.rotationDegrees
+                        YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)?.let { jpeg ->
+                            if (!closed && currentReadiness === readiness) {
+                                if (localToken != null) onLocalPreview(localToken, jpeg, rotation)
+                                if (remoteDue) writeFrameToClient(jpeg)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Preview frame unavailable", e)
                     } finally {
                         imageProxy.close()
                     }
