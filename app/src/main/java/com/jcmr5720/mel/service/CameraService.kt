@@ -29,6 +29,7 @@ import com.jcmr5720.mel.notification.MelNotifications
 import com.jcmr5720.mel.notification.MelCameraTile
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.channels.Channel
 import java.io.IOException
 import java.net.ServerSocket
@@ -81,6 +82,18 @@ class CameraService : Service(), LifecycleOwner {
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
         val captureFeedback = MutableStateFlow<String?>(null)
+        internal data class LocalPreviewFrame(val jpeg: ByteArray, val rotation: Int)
+        private val localPreviewLock = Any()
+        private var ownerPreviewToken: Any? = null
+        private val mutableLocalPreview = MutableStateFlow<LocalPreviewFrame?>(null)
+        internal val localPreview = mutableLocalPreview.asStateFlow()
+
+        internal fun setOwnerPreviewVisible(visible: Boolean) {
+            synchronized(localPreviewLock) {
+                ownerPreviewToken = if (visible && isRunning.value && cameraReady.value) Any() else null
+                mutableLocalPreview.value = null
+            }
+        }
         @Volatile private var instance: CameraService? = null
 
         fun forgetAllControllers(context: Context) {
@@ -107,6 +120,7 @@ class CameraService : Service(), LifecycleOwner {
         }
 
         fun stop(context: Context) {
+            setOwnerPreviewVisible(false)
             val intent = Intent(context, CameraService::class.java)
             context.stopService(intent)
         }
@@ -120,6 +134,7 @@ class CameraService : Service(), LifecycleOwner {
         cameraReady.value = false
         serviceError.value = null
         captureFeedback.value = null
+        setOwnerPreviewVisible(false)
         engine = CameraEngine(this, this,
             { cameraReady.value && activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
             ::writeFrameToClient, { sendFeedbackToClient(it) },
@@ -141,7 +156,12 @@ class CameraService : Service(), LifecycleOwner {
                     stopSelf()
                 }
             }, { if (instance === this) isRecording.value = it },
-            { available -> if (instance === this) cameraReady.value = available && isRunning.value },
+            { available ->
+                if (instance === this) {
+                    cameraReady.value = available && isRunning.value
+                    if (!cameraReady.value) setOwnerPreviewVisible(false)
+                }
+            },
             interruptedCallback@{
                 if (instance !== this) return@interruptedCallback
                 cameraReady.value = false
@@ -149,6 +169,16 @@ class CameraService : Service(), LifecycleOwner {
                 isRunning.value = false
                 closeActiveClient()
                 stopSelf()
+            },
+            { synchronized(localPreviewLock) {
+                if (instance === this && isRunning.value && cameraReady.value) ownerPreviewToken else null
+            } },
+            { token, jpeg, rotation ->
+                synchronized(localPreviewLock) {
+                    if (instance === this && isRunning.value && cameraReady.value && ownerPreviewToken === token) {
+                        mutableLocalPreview.value = LocalPreviewFrame(jpeg, rotation)
+                    }
+                }
             })
         instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
@@ -503,6 +533,7 @@ class CameraService : Service(), LifecycleOwner {
     override fun onDestroy() {
         isRunning.value = false
         cameraReady.value = false
+        setOwnerPreviewVisible(false)
         instance = null
         MelCameraTile.notifyStateChanged(this)
         runCatching { engine.close() }.onFailure { Log.w(TAG, "Camera cleanup failed", it) }
