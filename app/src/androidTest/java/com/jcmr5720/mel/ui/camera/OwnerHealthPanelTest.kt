@@ -31,13 +31,13 @@ class OwnerHealthPanelTest {
             }
         }
         compose.onNodeWithText("Estado del teléfono").assertIsDisplayed()
-        compose.onNodeWithText("El teléfono está bajo presión térmica.", substring = true).assertExists()
+        compose.onNodeWithText("El teléfono está bajo presión térmica.", substring = true).performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Temperatura de batería").assertDoesNotExist()
         compose.onNodeWithText("Más detalles del teléfono").performScrollTo().assertIsDisplayed().performClick()
         compose.onNodeWithText("Temperatura de batería").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Ocultar detalles del teléfono").performScrollTo().performClick()
         compose.onNodeWithText("Temperatura de batería").assertDoesNotExist()
-        compose.onNodeWithText("Revisa la batería y el espacio disponible", substring = true).assertExists()
+        compose.onNodeWithText("Revisa la batería y el espacio disponible", substring = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test fun missingTelemetryIsNotReportedAsNormal() {

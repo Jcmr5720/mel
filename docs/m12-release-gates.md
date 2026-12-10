@@ -32,3 +32,10 @@ M11: ahorro energético real no medido.
 M12: compilación y certificación física pendientes.
 
 La activación por el anfitrión, los permisos, las restricciones del sistema y la revocación permanecen como condiciones obligatorias.
+
+## Revisión antes de integrar en main — 2026-12-10
+
+- Recompilados los seis componentes independientes y el verificador con kotlinc-jvm 1.9.0 y Java 21; nueva ejecución 37/37. Se comprobaron los seis hashes Git contra la rama candidata.
+- Las pruebas instrumentadas comprueban ahora la visibilidad real de las dos advertencias tras desplazamiento, además de su presencia semántica. Pendientes de ejecución en Android.
+- La rama candidata era descendiente directa de main, sin divergencias. La integración de código no implica certificación de la APK.
+- Las referencias de Compose para produceState con claves variables y los métodos de prueba se revisaron contra la documentación oficial. No se dispone de SDK Android ni Gradle en este entorno, y no se han ejecutado las tareas Android ni GitHub Actions. La compilación mediante Codemagic permanece como puerta obligatoria de distribución.
