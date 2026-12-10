@@ -55,6 +55,14 @@
 - No abre un codificador ni modifica la captura, el protocolo, las autorizaciones o las transmisiones. No demuestra qué códec usa CameraX, compatibilidad con resoluciones concretas ni ahorro de energía.
 - Siete casos equivalentes de clasificación ejecutados con Kotlin/JVM, aprobados; blob local probado 71dcbb03f27a620430e2f0b4c12be702deb2ba34. Pendiente Gradle y validación en Android.
 
+## Octava intervención — M10 consolidación visual parcial
+
+- Separa la vinculación de dispositivos del estado del teléfono. Batería, estado térmico, almacenamiento y alertas quedan visibles; temperatura y ahorro de energía se despliegan bajo demanda.
+- Las filas de información se apilan en anchuras reducidas y con escalado de fuente >= 1.3, sin truncar textos.
+- Etiqueta accesible para el interruptor de cuadrícula. Se conservan recursos gráficos, colores, activación explícita y controles de desactivación.
+- Dos pruebas instrumentadas añadidas para alertas visibles con detalles plegados y ausencia de telemetría. No ejecutadas; falta certificación visual en emulador y teléfono.
+- Sin cambios de permisos, red, captura ni servicio.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:

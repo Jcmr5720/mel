@@ -9,8 +9,6 @@ import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -20,10 +18,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.jcmr5720.mel.R
-import com.jcmr5720.mel.camera.engine.CaptureProfile
 import com.jcmr5720.mel.service.DeviceTelemetry
 import com.jcmr5720.mel.ui.components.*
 import kotlinx.coroutines.delay
@@ -182,7 +182,8 @@ fun CameraModeScreen(
                             OwnerLocalPreview(grid = showPreviewGrid)
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Cuadrícula", color = TextSecondary, modifier = Modifier.weight(1f))
-                                Switch(checked = showPreviewGrid, onCheckedChange = { showPreviewGrid = it })
+                                Switch(checked = showPreviewGrid, onCheckedChange = { showPreviewGrid = it },
+                                    modifier = Modifier.semantics { contentDescription = "Cuadrícula del visor" })
                             }
                         }
                         Spacer(Modifier.height(12.dp))
@@ -225,7 +226,8 @@ fun CameraModeScreen(
                     Spacer(Modifier.height(8.dp))
                     Text("Huella de cámara · TLS", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
                     Text(if (fingerprint.isBlank()) "Preparando conexión segura…" else fingerprint.chunked(4).joinToString(" "),
-                        style = MaterialTheme.typography.bodyMedium, color = NeonCyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
+                        style = MaterialTheme.typography.bodyMedium, color = NeonCyan, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                        modifier = Modifier.fillMaxWidth())
                     HorizontalDivider(Modifier.padding(vertical = 14.dp), color = GlassBorder)
                     InfoRow("IP", network.address ?: getIPAddress(true))
                     Spacer(Modifier.height(8.dp))
@@ -235,10 +237,11 @@ fun CameraModeScreen(
                         InfoRow("Controlador", clientIp!!)
                     }
                     Spacer(Modifier.height(8.dp))
-                    OwnerHealthPanel(telemetry)
-                    Spacer(Modifier.height(8.dp))
                     InfoRow("Grabación", if (isRecording) "Grabando" else "Inactiva",
                         if (isRecording) SignalRed else TextSecondary)
+                }
+                MelPanel {
+                    OwnerHealthPanel(telemetry)
                 }
                 TextButton(onClick = { confirmRevoke = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                     Icon(Icons.Default.LinkOff, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -308,10 +311,22 @@ fun CameraModeScreen(
 
 @Composable
 fun InfoRow(label: String, value: String, valueColor: Color = TextPrimary) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = TextSecondary, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium)
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth < 300.dp || fontScale >= 1.3f) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(label, color = TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium)
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(label, color = TextSecondary, style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f))
+                Text(value, color = valueColor, style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+            }
+        }
     }
 }
 
