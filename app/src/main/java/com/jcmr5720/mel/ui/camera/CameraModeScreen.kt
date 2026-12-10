@@ -49,6 +49,7 @@ fun CameraModeScreen(
     val clientConnected by CameraService.clientConnected.collectAsState()
     val clientIp by CameraService.clientIp.collectAsState()
     val isRecording by CameraService.isRecording.collectAsState()
+    val captureFeedback by CameraService.captureFeedback.collectAsState()
 
     val ready by CameraService.cameraReady.collectAsState()
     val serviceError by CameraService.serviceError.collectAsState()
@@ -127,6 +128,33 @@ fun CameraModeScreen(
             }
 
             if (isRunning) {
+                if (active) {
+                    MelPanel {
+                        Text("Captura local", color = TextPrimary,
+                            style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Usa la misma sesión sin salir de MEL.", color = TextSecondary,
+                            style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(12.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { CameraService.takeLocalPhoto() },
+                                enabled = !isRecording,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Foto") }
+                            Button(
+                                onClick = { CameraService.toggleLocalRecording() },
+                                modifier = Modifier.weight(1f),
+                                colors = ButtonDefaults.buttonColors(containerColor = SignalRed)
+                            ) { Text(if (isRecording) "Detener" else "Video", color = Color.White) }
+                        }
+                        captureFeedback?.let { message ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(message, color = TextSecondary,
+                                style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
                 MelPanel {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Icon(Icons.Default.Lock, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(18.dp))
