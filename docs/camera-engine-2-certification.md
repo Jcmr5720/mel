@@ -32,6 +32,14 @@
 - La interfaz distingue capacidad del hardware de funcionalidad implementada; no añade controles manuales no certificados ni modifica el protocolo remoto.
 - Android SDK y Gradle no están disponibles en el entorno de esta intervención. La compilación y la comprobación física del diagnóstico siguen pendientes.
 
+## Quinta intervención — perfiles de captura
+
+- Selector de calidad local, disponible con el servicio detenido: máxima (2160/1080/720/480), equilibrada (1080/720/480) y ligera (720/480). Son preferencias de resolución de video, no una garantía de salida.
+- Preferencia persistida en almacenamiento privado de la aplicación. La sesión nueva la aplica en CameraX mediante una lista de calidades ordenadas.
+- El modo ligero usa CAPTURE_MODE_MINIMIZE_LATENCY; los otros priorizan calidad fotográfica. No se cambia el perfil durante una grabación ni por protocolo remoto.
+- Se añadieron cuatro casos JUnit; cuatro casos equivalentes ejecutados con Kotlin/JVM resultaron aprobados. El archivo probado coincide con el blob 1a35e25a18a95a6ed29e3afdddfc14e1b31186d6.
+- La prueba de JVM no valida CameraX, el selector Compose ni las combinaciones de superficies. Pendiente compilación Android y medición de archivos reales.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -54,7 +62,7 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 | Revocar permiso o activar interruptor de privacidad de cámara | No capturar ni restablecer el permiso automáticamente |
 | Grabación en conflicto | Finalizar captura y verificar integridad del archivo |
 | Denegar audio | Probar foto y vídeo sin audio cuando esté permitido |
-| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
+| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Seleccionar perfil y reiniciar aplicación | Conservar preferencia y aplicarla en la próxima activación |\n| Grabar con los tres perfiles | Verificar dimensiones del archivo, audio, integridad y alternativas compatibles |\n| Intentar cambiar perfil durante sesión | Rechazar cambio sin modificar la grabación ni la sesión |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
 
 ## Pendientes
 
