@@ -6,7 +6,24 @@ definitions:
       script: |
         set -euo pipefail
         chmod +x gradlew
-        sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        sdk_root="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/share/android-sdk}}"
+        if [ ! -d "$sdk_root" ]; then sdk_root=/usr/local/share/android-sdk; fi
+        export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+        if [ ! -f "$sdk_root/platforms/android-36/android.jar" ] || [ ! -x "$sdk_root/build-tools/36.0.0/apksigner" ]; then
+          manager="$sdk_root/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$manager" ]; then
+            manager=$(find "$sdk_root/cmdline-tools" -type f -name sdkmanager -print 2>/dev/null | head -n 1 || true)
+          fi
+          if [ -z "$manager" ] || [ ! -x "$manager" ]; then
+            echo "Android SDK command-line tools not found in $sdk_root" >&2
+            exit 1
+          fi
+          "$manager" --sdk_root="$sdk_root" "platforms;android-36" "build-tools;36.0.0"
+        fi
+        test -f "$sdk_root/platforms/android-36/android.jar"
+        test -x "$sdk_root/build-tools/36.0.0/apksigner"
+        printf 'sdk.dir=%s\n' "$sdk_root" > local.properties
+        echo "Android SDK 36 ready: $sdk_root"
         java -version
         ./gradlew --no-daemon --max-workers=1 --version
     - &validate_android
@@ -35,7 +52,8 @@ workflows:
           set -euo pipefail
           ./gradlew --no-daemon --max-workers=1 assembleDebug
           test -s app/build/outputs/apk/debug/Mel.apk
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/Mel.apk
+          sdk_root=$(sed -n 's/^sdk.dir=//p' local.properties)
+          "$sdk_root/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/Mel.apk
     artifacts:
       - app/build/outputs/apk/debug/Mel.apk
       - app/build/reports/lint-results-debug.*
@@ -71,7 +89,8 @@ workflows:
           ./gradlew --no-daemon --max-workers=1 assembleRelease
           apk=app/build/outputs/apk/release/Mel.apk
           test -s "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          sdk_root=$(sed -n 's/^sdk.dir=//p' local.properties)
+          "$sdk_root/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
           (cd app/build/outputs/apk/release && shasum -a 256 Mel.apk > SHA256SUMS.txt)
     artifacts:
       - app/build/outputs/apk/release/Mel.apk
