@@ -30,7 +30,8 @@ internal class CameraEngine(
     private val onAvailabilityChanged: (Boolean) -> Unit,
     private val onCameraInterrupted: () -> Unit,
     private val localPreviewToken: () -> Any?,
-    private val onLocalPreview: (Any, ByteArray, Int) -> Unit
+    private val onLocalPreview: (Any, ByteArray, Int) -> Unit,
+    private val onSensorCapabilities: (SensorCapabilities?) -> Unit
 ) {
     private val TAG = "CameraEngine"
     private val cameraExecutor = Executors.newSingleThreadExecutor()
@@ -95,6 +96,7 @@ internal class CameraEngine(
         closed = true
         currentReadiness = null
         cancelReadinessTimeout()
+        onSensorCapabilities(null)
         onAvailabilityChanged(false)
         camera?.cameraInfo?.cameraState?.removeObservers(lifecycleOwner)
         camera?.cameraInfo?.zoomState?.removeObservers(lifecycleOwner)
@@ -159,11 +161,16 @@ internal class CameraEngine(
                 lastWorkingWideFrame = wideFrame
                 lastWorkingCameraIndex = activeCameraIndex
                 onAvailabilityChanged(true)
+                val capabilities = camera?.cameraInfo?.let { info ->
+                    runCatching { readSensorCapabilities(info) }.getOrNull()
+                }
+                onSensorCapabilities(capabilities)
             }
             CameraReadiness.State.INTERRUPTED -> {
                 cancelReadinessTimeout()
                 currentReadiness = null
                 binding = false
+                onSensorCapabilities(null)
                 onAvailabilityChanged(false)
                 stopRecording()
                 onCameraInterrupted()
@@ -178,6 +185,7 @@ internal class CameraEngine(
         cancelReadinessTimeout()
         val readiness = CameraReadiness()
         currentReadiness = readiness
+        onSensorCapabilities(null)
         onAvailabilityChanged(false)
         val timeout = Runnable {
             if (!closed && currentReadiness === readiness) {
