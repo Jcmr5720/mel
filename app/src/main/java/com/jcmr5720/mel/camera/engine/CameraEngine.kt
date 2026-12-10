@@ -43,7 +43,10 @@ internal class CameraEngine(
     private var stopping = false
     private var activeCameraIndex = 0
     private var isFlashEnabled = false
-    private var closed = false
+    @Volatile private var closed = false
+    @Volatile private var currentReadiness: CameraReadiness? = null
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var readinessTimeout: Runnable? = null
     private var lastFrameEncodeMs = 0L
     private var capturingPhoto = false
     private var binding = false
@@ -87,6 +90,8 @@ internal class CameraEngine(
 
     fun close() {
         closed = true
+        currentReadiness = null
+        cancelReadinessTimeout()
         onAvailabilityChanged(false)
         camera?.cameraInfo?.cameraState?.removeObservers(lifecycleOwner)
         camera?.cameraInfo?.zoomState?.removeObservers(lifecycleOwner)
@@ -137,15 +142,52 @@ internal class CameraEngine(
         }
     }
 
+    private fun cancelReadinessTimeout() {
+        readinessTimeout?.let { mainHandler.removeCallbacks(it) }
+        readinessTimeout = null
+    }
+
+    private fun publishReadiness(readiness: CameraReadiness) {
+        if (closed || currentReadiness !== readiness) return
+        when (readiness.state) {
+            CameraReadiness.State.WAITING -> onAvailabilityChanged(false)
+            CameraReadiness.State.READY -> {
+                cancelReadinessTimeout()
+                lastWorkingWideFrame = wideFrame
+                lastWorkingCameraIndex = activeCameraIndex
+                onAvailabilityChanged(true)
+            }
+            CameraReadiness.State.INTERRUPTED -> {
+                cancelReadinessTimeout()
+                currentReadiness = null
+                binding = false
+                onAvailabilityChanged(false)
+                stopRecording()
+                onCameraInterrupted()
+            }
+        }
+    }
+
     @OptIn(ExperimentalGetImage::class)
     fun setupCamera() {
         if (closed || binding) return
         binding = true
+        cancelReadinessTimeout()
+        val readiness = CameraReadiness()
+        currentReadiness = readiness
         onAvailabilityChanged(false)
+        val timeout = Runnable {
+            if (!closed && currentReadiness === readiness) {
+                readiness.onTimeout()
+                publishReadiness(readiness)
+            }
+        }
+        readinessTimeout = timeout
+        mainHandler.postDelayed(timeout, 15_000L)
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
         cameraProviderFuture.addListener({
             try {
-                if (closed) return@addListener
+                if (closed || currentReadiness !== readiness) return@addListener
                 val provider = cameraProviderFuture.get()
                 cameraProvider = provider
 
@@ -188,20 +230,17 @@ internal class CameraEngine(
                 // The analyzer runs off-main; all readiness transitions run on main.
                 val firstFrame = java.util.concurrent.atomic.AtomicBoolean(false)
                 val mainExecutor = ContextCompat.getMainExecutor(context)
-                var sensorOpen = false
-                var frameReceived = false
-                var interrupted = false
                 analysis.setAnalyzer(cameraExecutor) { imageProxy ->
                     if (firstFrame.compareAndSet(false, true)) {
                         mainExecutor.execute {
-                            if (!closed && !interrupted && imageAnalysis === analysis) {
-                                frameReceived = true
-                                onAvailabilityChanged(sensorOpen)
+                            if (!closed && currentReadiness === readiness) {
+                                readiness.onFrame()
+                                publishReadiness(readiness)
                             }
                         }
                     }
                     val now = android.os.SystemClock.elapsedRealtime()
-                    if (!canStream() || now - lastFrameEncodeMs < 42L) {
+                    if (closed || currentReadiness !== readiness || !canStream() || now - lastFrameEncodeMs < 42L) {
                         imageProxy.close()
                         return@setAnalyzer
                     }
@@ -210,7 +249,7 @@ internal class CameraEngine(
                         // Preview optimizada: 24 fps como máximo; los originales
                         // siguen usando ImageCapture en máxima calidad.
                         YuvToJpegConverter.convertYuvToJpeg(imageProxy, 65)
-                            ?.let { writeFrameToClient(it) }
+                            ?.let { if (!closed && currentReadiness === readiness) writeFrameToClient(it) }
                     } finally {
                         imageProxy.close()
                     }
@@ -244,8 +283,6 @@ internal class CameraEngine(
                 if (!boundCamera.cameraInfo.hasFlashUnit()) isFlashEnabled = false
 
                 binding = false
-                lastWorkingWideFrame = wideFrame
-                lastWorkingCameraIndex = activeCameraIndex
                 sendCameraDetails()
 
                 boundCamera.cameraInfo.zoomState.observe(lifecycleOwner) { state ->
@@ -253,23 +290,18 @@ internal class CameraEngine(
                 }
 
                 boundCamera.cameraInfo.cameraState.observe(lifecycleOwner) { state ->
-                    if (closed || interrupted || camera !== boundCamera) return@observe
-                    val previouslyOpen = sensorOpen
-                    sensorOpen = state.type == CameraState.Type.OPEN && state.error == null
-                    onAvailabilityChanged(sensorOpen && frameReceived)
-                    if (state.error != null || (previouslyOpen && !sensorOpen)) {
-                        // Yield to Android and other camera apps; a new session must be
-                        // initiated by the owner from MEL after the interruption.
-                        interrupted = true
-                        stopRecording()
-                        onCameraInterrupted()
-                    }
+                    if (closed || currentReadiness !== readiness || camera !== boundCamera) return@observe
+                    readiness.onSensor(state.type == CameraState.Type.OPEN, state.error != null)
+                    publishReadiness(readiness)
                 }
 
                 onMessage("Camera bound; waiting for sensor and frame")
                 Log.d(TAG, "Camera setup successfully bound")
             } catch (e: Exception) {
                 Log.e(TAG, "Error setting up camera", e)
+                if (currentReadiness !== readiness || closed) return@addListener
+                currentReadiness = null
+                cancelReadinessTimeout()
                 binding = false
                 if (wideFrame != lastWorkingWideFrame) {
                     wideFrame = lastWorkingWideFrame
