@@ -4,7 +4,12 @@ El identificador de aplicación permanece `com.jcmr5720.mel`. Conserva tu **mism
 
 ## Distribución con Codemagic
 
-El mantenedor compila y firma MEL 2.0.0 en Codemagic, desde `main`, con JDK 17, SDK 36 y la firma permanente existente. No se añade un archivo de configuración de Codemagic ni se cambian sus ajustes externos. Si se utiliza el signing de Gradle, las variables que espera `app/build.gradle.kts` son `MEL_KEYSTORE_PATH`, `MEL_KEYSTORE_PASSWORD`, `MEL_KEY_ALIAS` y `MEL_KEY_PASSWORD`; configúralas únicamente en el entorno privado de compilación. El comando de distribución es `./gradlew --no-daemon --max-workers=1 assembleRelease`. La salida es `app/build/outputs/apk/release/Mel.apk`. Comprueba el certificado contra la versión instalada y el SHA-256 antes de publicar. No distribuyas una APK sin firma ni firmada con una clave distinta.
+El repositorio incluye `codemagic.yaml` con dos flujos manuales, JDK 17, SDK 36 y Gradle Wrapper. Ambos ejecutan pruebas unitarias y lint antes de compilar.
+
+- **MEL - APK de pruebas**: no necesita configurar un almacén de firma; genera `app/build/outputs/apk/debug/Mel.apk`, firmado con la clave de depuración. No distribuir como versión oficial ni sustituir una instalación oficial con otra firma.
+- **MEL - APK oficial firmada**: en Code signing identities de Codemagic, carga o reutiliza la clave permanente de MEL con referencia exacta `mel-release`. El flujo usa las variables privadas CM_* y las convierte a las MEL_* que espera Gradle. Solo admite main. Verifica la firma con apksigner y genera `app/build/outputs/apk/release/Mel.apk` y `SHA256SUMS.txt`.
+
+En Codemagic selecciona main, pulsa Check for configuration files y luego Start new build. No hay publicación automática ni GitHub Actions al actualizar el código. Antes de distribuir, compara el certificado con el de la versión instalada y completa las puertas de certificación de M12. No generes una clave diferente para actualizar instalaciones existentes.
 
 ## Alternativa histórica: GitHub Actions (solo manual)
 

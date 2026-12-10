@@ -1,0 +1,80 @@
+# Manual workflows: no automatic builds or publishing.
+definitions:
+  scripts:
+    - &prepare_android
+      name: Prepare Android SDK 36
+      script: |
+        set -euo pipefail
+        chmod +x gradlew
+        sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        java -version
+        ./gradlew --no-daemon --max-workers=1 --version
+    - &validate_android
+      name: Unit tests and Android lint
+      script: |
+        set -euo pipefail
+        ./gradlew --no-daemon --max-workers=1 testDebugUnitTest lintDebug
+      test_report: app/build/test-results/testDebugUnitTest/*.xml
+
+workflows:
+  mel-debug:
+    name: MEL - APK de pruebas
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      java: 17
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+        - ~/.gradle/wrapper
+    scripts:
+      - *prepare_android
+      - *validate_android
+      - name: Build debug APK
+        script: |
+          set -euo pipefail
+          ./gradlew --no-daemon --max-workers=1 assembleDebug
+          test -s app/build/outputs/apk/debug/Mel.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/Mel.apk
+    artifacts:
+      - app/build/outputs/apk/debug/Mel.apk
+      - app/build/reports/lint-results-debug.*
+      - app/build/test-results/testDebugUnitTest/*.xml
+
+  mel-release:
+    name: MEL - APK oficial firmada
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      java: 17
+      android_signing:
+        - mel-release
+    cache:
+      cache_paths:
+        - ~/.gradle/caches
+        - ~/.gradle/wrapper
+    scripts:
+      - *prepare_android
+      - *validate_android
+      - name: Build signed release APK
+        script: |
+          set -euo pipefail
+          if [ "$CM_BRANCH" != "main" ]; then
+            echo "Las versiones oficiales se generan exclusivamente desde main."
+            exit 1
+          fi
+          export MEL_KEYSTORE_PATH="${CM_KEYSTORE_PATH:?Falta la clave permanente}"
+          export MEL_KEYSTORE_PASSWORD="${CM_KEYSTORE_PASSWORD:?Falta la contraseña}"
+          export MEL_KEY_ALIAS="${CM_KEY_ALIAS:?Falta el alias}"
+          export MEL_KEY_PASSWORD="${CM_KEY_PASSWORD:?Falta la contraseña del alias}"
+          test -f "$MEL_KEYSTORE_PATH"
+          ./gradlew --no-daemon --max-workers=1 assembleRelease
+          apk=app/build/outputs/apk/release/Mel.apk
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$apk"
+          (cd app/build/outputs/apk/release && shasum -a 256 Mel.apk > SHA256SUMS.txt)
+    artifacts:
+      - app/build/outputs/apk/release/Mel.apk
+      - app/build/outputs/apk/release/SHA256SUMS.txt
+      - app/build/reports/lint-results-debug.*
+      - app/build/test-results/testDebugUnitTest/*.xml
