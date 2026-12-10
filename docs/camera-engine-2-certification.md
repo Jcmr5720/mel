@@ -24,6 +24,14 @@
 - Botón de desactivación disponible durante la inicialización del sensor.
 - No se ha compilado ni certificado el nuevo visor en Android.
 
+## Cuarta intervención — capacidades del lente
+
+- Lectura de las capacidades de CameraX y Camera2 del lente actualmente vinculado, sin crear otra sesión.
+- Diagnóstico local de flash, límites de zoom, compensación EV, ISO, obturación, enfoque manual, modos de balance de blancos, RAW y estabilización.
+- Los datos se invalidan durante cambio de lente, interrupción y cierre del servicio.
+- La interfaz distingue capacidad del hardware de funcionalidad implementada; no añade controles manuales no certificados ni modifica el protocolo remoto.
+- Android SDK y Gradle no están disponibles en el entorno de esta intervención. La compilación y la comprobación física del diagnóstico siguen pendientes.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -46,8 +54,8 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 | Revocar permiso o activar interruptor de privacidad de cámara | No capturar ni restablecer el permiso automáticamente |
 | Grabación en conflicto | Finalizar captura y verificar integridad del archivo |
 | Denegar audio | Probar foto y vídeo sin audio cuando esté permitido |
-| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
+| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Cambiar de lente con diagnóstico abierto | Limpiar datos anteriores y mostrar las capacidades del lente vigente |\n| Lente sin RAW, enfoque manual o datos Camera2 | Mostrar estado compatible/no compatible/sin datos según corresponda, sin activar modos inexistentes |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
 
 ## Pendientes
 
-Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, capacidades y controles por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. Verificar además los controles locales, la concurrencia con comandos existentes y el diseño en pantallas pequeñas. El visor local básico está integrado en código; faltan controles profesionales, verificación visual y pruebas de rendimiento. No considerar M1–M12 concluidos.
+Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, validación física de capacidades y controles manuales por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. Verificar además los controles locales, la concurrencia con comandos existentes y el diseño en pantallas pequeñas. El visor local básico está integrado en código; faltan controles profesionales, verificación visual y pruebas de rendimiento. No considerar M1–M12 concluidos.
