@@ -42,6 +42,8 @@ fun CameraModeScreen(
     val context = LocalContext.current
     var showInstructions by remember { mutableStateOf(false) }
     var confirmRevoke by remember { mutableStateOf(false) }
+    var showLocalPreview by remember { mutableStateOf(false) }
+    var showPreviewGrid by remember { mutableStateOf(true) }
     val isRunning by CameraService.isRunning.collectAsState()
     val pin by CameraService.pairingCode.collectAsState()
     val fingerprint by CameraService.cameraFingerprint.collectAsState()
@@ -72,7 +74,10 @@ fun CameraModeScreen(
     }
     LaunchedEffect(isRunning, ready, port, serviceError) {
         if (isRunning && ready && port > 0 || serviceError != null) starting = false
-        if (!isRunning) stopping = false
+        if (!isRunning) {
+            stopping = false
+            showLocalPreview = false
+        }
     }
     LaunchedEffect(starting) {
         if (starting) { delay(15000); starting = false }
@@ -128,13 +133,26 @@ fun CameraModeScreen(
             }
 
             if (isRunning) {
-                if (active) {
+                if (ready && !stopping) {
                     MelPanel {
                         Text("Captura local", color = TextPrimary,
                             style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.height(6.dp))
                         Text("Usa la misma sesión sin salir de MEL.", color = TextSecondary,
                             style = MaterialTheme.typography.bodyMedium)
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = { showLocalPreview = !showLocalPreview },
+                            modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showLocalPreview) "Cerrar visor local" else "Abrir visor local")
+                        }
+                        if (showLocalPreview) {
+                            Spacer(Modifier.height(8.dp))
+                            OwnerLocalPreview(grid = showPreviewGrid)
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Cuadrícula", color = TextSecondary, modifier = Modifier.weight(1f))
+                                Switch(checked = showPreviewGrid, onCheckedChange = { showPreviewGrid = it })
+                            }
+                        }
                         Spacer(Modifier.height(12.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
@@ -199,13 +217,13 @@ fun CameraModeScreen(
         }
 
         MelPrimaryButton(
-            label = if (starting) "Iniciando…" else if (isRunning) "Desactivar cámara" else "Activar cámara",
+            label = if (isRunning) "Desactivar cámara" else if (starting) "Iniciando…" else "Activar cámara",
             icon = melIcon(R.drawable.mel_icon_power),
             modifier = Modifier.heightIn(min = 58.dp),
-            enabled = !starting && !stopping,
+            enabled = !stopping && (isRunning || !starting),
             accent = if (isRunning) SignalRed else NeonCyan,
             onClick = {
-                if (isRunning) { stopping = true; CameraService.stop(context) }
+                if (isRunning) { starting = false; stopping = true; showLocalPreview = false; CameraService.stop(context) }
                 else {
                     val missing = buildList {
                         add(Manifest.permission.CAMERA)
