@@ -76,6 +76,75 @@ internal class CameraEngine(
         setupCamera()
     }
 
+    /** Local UI only. Called on main, against the currently bound lens. */
+    fun ownerOptics(): OwnerOptics? {
+        val cam = camera ?: return null
+        if (closed || currentReadiness?.state != CameraReadiness.State.READY) return null
+        val zoom = cam.cameraInfo.zoomState.value
+        val zoomRange = zoom?.let { it.minZoomRatio..it.maxZoomRatio }
+            ?.takeIf { OwnerOptics.validZoom(1f, it) != null }
+        val exposure = cam.cameraInfo.exposureState
+        val exposureRange = exposure.exposureCompensationRange.let {
+            if (exposure.isExposureCompensationSupported && it.lower < it.upper)
+                it.lower..it.upper else null
+        }
+        return OwnerOptics(
+            zoom?.zoomRatio?.takeIf { it.isFinite() && zoomRange != null },
+            zoomRange,
+            exposure.exposureCompensationIndex.takeIf { exposureRange != null },
+            exposureRange,
+            exposure.exposureCompensationStep.toFloat().takeIf { it.isFinite() && it > 0f }
+        )
+    }
+
+    fun ownerSetZoom(requested: Float, done: (Boolean) -> Unit) {
+        val cam = camera ?: return done(false)
+        val target = OwnerOptics.validZoom(requested, ownerOptics()?.zoomRange) ?: return done(false)
+        try {
+            val future = cam.cameraControl.setZoomRatio(target)
+            future.addListener({
+                val applied = runCatching { future.get() }.isSuccess
+                done(applied && !closed && camera === cam && ownerOptics() != null)
+            }, ContextCompat.getMainExecutor(context))
+        } catch (_: Exception) {
+            done(false)
+        }
+    }
+
+    fun ownerSetExposure(requested: Int, done: (Boolean) -> Unit) {
+        val cam = camera ?: return done(false)
+        val target = OwnerOptics.validExposure(requested, ownerOptics()?.exposureRange) ?: return done(false)
+        try {
+            val future = cam.cameraControl.setExposureCompensationIndex(target)
+            future.addListener({
+                val applied = runCatching { future.get() == target }.getOrDefault(false)
+                done(applied && !closed && camera === cam && ownerOptics() != null)
+            }, ContextCompat.getMainExecutor(context))
+        } catch (_: Exception) {
+            done(false)
+        }
+    }
+
+    fun ownerFocusCenter(done: (Boolean) -> Unit) {
+        val cam = camera ?: return done(false)
+        val analysis = imageAnalysis ?: return done(false)
+        if (ownerOptics() == null) return done(false)
+        try {
+            val point = SurfaceOrientedMeteringPointFactory(1f, 1f, analysis).createPoint(.5f, .5f)
+            val action = FocusMeteringAction.Builder(point,
+                FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                .setAutoCancelDuration(5, TimeUnit.SECONDS).build()
+            if (!cam.cameraInfo.isFocusMeteringSupported(action)) return done(false)
+            val future = cam.cameraControl.startFocusAndMetering(action)
+            future.addListener({
+                val applied = runCatching { future.get().isFocusSuccessful }.getOrDefault(false)
+                done(applied && !closed && camera === cam && ownerOptics() != null)
+            }, ContextCompat.getMainExecutor(context))
+        } catch (_: Exception) {
+            done(false)
+        }
+    }
+
     fun setZoom(value: Float) {
         if (!value.isFinite()) return
         val cam = camera ?: return
