@@ -16,6 +16,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import com.jcmr5720.mel.camera.CameraControls
 import com.jcmr5720.mel.camera.engine.CameraEngine
+import com.jcmr5720.mel.camera.engine.SensorCapabilities
 import com.jcmr5720.mel.media.CameraGalleryStore
 import com.jcmr5720.mel.media.CameraMedia
 import com.jcmr5720.mel.net.NsdHelper
@@ -82,6 +83,8 @@ class CameraService : Service(), LifecycleOwner {
         val isRecording = MutableStateFlow(false)
         val systemMessage = MutableStateFlow<String?>(null)
         val captureFeedback = MutableStateFlow<String?>(null)
+        private val mutableSensorCapabilities = MutableStateFlow<SensorCapabilities?>(null)
+        internal val sensorCapabilities = mutableSensorCapabilities.asStateFlow()
         internal data class LocalPreviewFrame(val jpeg: ByteArray, val rotation: Int)
         private val localPreviewLock = Any()
         private var ownerPreviewToken: Any? = null
@@ -134,6 +137,7 @@ class CameraService : Service(), LifecycleOwner {
         cameraReady.value = false
         serviceError.value = null
         captureFeedback.value = null
+        mutableSensorCapabilities.value = null
         setOwnerPreviewVisible(false)
         engine = CameraEngine(this, this,
             { cameraReady.value && activeClientAuthorized && isStreamingEnabled && !isWritingFrame },
@@ -179,6 +183,10 @@ class CameraService : Service(), LifecycleOwner {
                         mutableLocalPreview.value = LocalPreviewFrame(jpeg, rotation)
                     }
                 }
+            },
+            { capabilities ->
+                if (instance === this) mutableSensorCapabilities.value =
+                    capabilities.takeIf { isRunning.value && cameraReady.value }
             })
         instance = this
         pairingCode.value = java.security.SecureRandom().nextInt(1_000_000).toString().padStart(6, '0')
@@ -559,6 +567,7 @@ class CameraService : Service(), LifecycleOwner {
         serviceJob.cancel()
         isRecording.value = false
         captureFeedback.value = null
+        mutableSensorCapabilities.value = null
         serverPort.value = 0
         cameraFingerprint.value = ""
         super.onDestroy()
