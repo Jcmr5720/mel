@@ -362,7 +362,11 @@ internal class CameraEngine(
         // active — mirrors the same guard startRecording() uses, closing the race
         // where a client's TAKE_PHOTO can cross in-flight with a just-started recording.
         if (isBusy || closed) return
-        val capture = imageCapture ?: run { sendFeedbackToClient("PHOTO_ERROR:Camera unavailable"); return }
+        val capture = imageCapture ?: run {
+            onMessage("Photo capture failed")
+            sendFeedbackToClient("PHOTO_ERROR:Camera unavailable")
+            return
+        }
         capture.flashMode = if (isFlashEnabled) ImageCapture.FLASH_MODE_ON else ImageCapture.FLASH_MODE_OFF
         val contentValues = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "IMG_${System.currentTimeMillis()}.jpg")
@@ -400,7 +404,11 @@ internal class CameraEngine(
 
     fun startRecording() {
         if (closed || isBusy) return
-        val capture = videoCapture ?: run { sendFeedbackToClient("RECORD_ERROR:Camera unavailable"); return }
+        val capture = videoCapture ?: run {
+            onMessage("Recording failed: Camera unavailable")
+            sendFeedbackToClient("RECORD_ERROR:Camera unavailable")
+            return
+        }
         if (activeRecording != null) return
 
         val contentValues = ContentValues().apply {
@@ -471,6 +479,7 @@ internal class CameraEngine(
             stopping = false
             recordingStarted = false
             onRecording(false)
+            onMessage("Recording failed: ${e.localizedMessage}")
             sendFeedbackToClient("RECORD_ERROR:${e.localizedMessage}")
         }
     }
