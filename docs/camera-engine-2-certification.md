@@ -15,6 +15,15 @@
 - Mensajes locales de captura y guardado, con exclusión de capturas simultáneas y temporizadores pendientes.
 - Siete pruebas JUnit añadidas en `CameraReadinessTest`. Se ejecutaron siete casos equivalentes con Kotlin/JVM, todos aprobados; el hash del archivo probado coincide con el blob del repositorio (52df346b1697e35763bee7143c19ae2e5b9ebf14). No se ejecutó Gradle ni la suite Android.
 
+## Tercera intervención — visor anfitrión
+
+- Visor local opcional dentro de la pantalla Cámara, con cuadrícula y rotación de imagen según el fotograma de CameraX.
+- Comparte la sesión existente, sin solicitar otro sensor, sin modificar la autenticación y sin agregar un canal de red.
+- El visor se abre por acción del propietario y se limita al ciclo de vida RESUMED; al cerrarlo o perder disponibilidad se invalida su token y se limpia el flujo local en memoria.
+- Máximo teórico de 8 fps para la vista local; se reutiliza una sola conversión JPEG cuando coincide con la vista remota. No constituye una medición física.
+- Botón de desactivación disponible durante la inicialización del sensor.
+- No se ha compilado ni certificado el nuevo visor en Android.
+
 ## Validación pendiente
 
 No se certifica la APK ni el dispositivo físico con esta modificación. Ejecutar en una instalación de desarrollo:
@@ -37,8 +46,8 @@ La distribución oficial sigue correspondiendo a Codemagic; no activar compilaci
 | Revocar permiso o activar interruptor de privacidad de cámara | No capturar ni restablecer el permiso automáticamente |
 | Grabación en conflicto | Finalizar captura y verificar integridad del archivo |
 | Denegar audio | Probar foto y vídeo sin audio cuando esté permitido |
-| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
+| Abrir y cerrar el visor local | Solo se muestran fotogramas mientras está visible y autorizado |\n| Salir de MEL con el visor abierto | Limpiar el flujo local y descartar fotogramas pendientes |\n| Rotación del teléfono y cambio de lente | Verificar orientación, proporción y cuadrícula en ambas cámaras |\n| Fotografía y grabación desde el anfitrión | Comprobar guardado, estados y ausencia de conflictos |\n| Desactivar durante la inicialización | Finalizar la sesión sin reactivación automática |\n| Android 10, 13, 14, 15 y 16, dos dispositivos físicos | Verificar estados, notificación, permisos, TLS y archivos |
 
 ## Pendientes
 
-Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, capacidades y controles por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. Verificar además los controles locales, la concurrencia con comandos existentes y el diseño en pantallas pequeñas. El visor local completo aún no está integrado. No considerar M1–M12 concluidos.
+Pruebas físicas, supervisión de fotogramas estancados, mensajes específicos de error al controlador, cámara local profesional, capacidades y controles por sensor, alternativas de calidad, rendimiento, temperatura y certificación completa. Verificar además los controles locales, la concurrencia con comandos existentes y el diseño en pantallas pequeñas. El visor local básico está integrado en código; faltan controles profesionales, verificación visual y pruebas de rendimiento. No considerar M1–M12 concluidos.
