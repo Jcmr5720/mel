@@ -203,6 +203,10 @@ fun CameraModeScreen(
                             Text(if (showSensorDetails) "Ocultar capacidades del lente" else "Capacidades del lente")
                         }
                         if (showSensorDetails) OwnerSensorDiagnostics(sensorCapabilities)
+                        if (!clientConnected && !isRecording && showLocalPreview) {
+                            Spacer(Modifier.height(12.dp))
+                            OwnerOpticsPanel()
+                        }
                         captureFeedback?.let { message ->
                             Spacer(Modifier.height(8.dp))
                             Text(message, color = TextSecondary,
